@@ -196,6 +196,28 @@ def testDistSolR_AddFailsWithConnectionFailure(mockXml, monkeypatch):
         assert tstDist._add() == (False, "Failed to insert dataset in SolR.")
 
 
+@pytest.mark.dist
+def testDistSolR_AddGetDatasetRaisesException(mockXml, monkeypatch):
+    """ Test that _add returns a failure instead of raising when
+    IndexMMD.get_dataset raises, e.g., on a non-JSON error response
+    from SolR.
+    """
+    with monkeypatch.context() as mp:
+        mp.setattr("dmci.distributors.solr_dist.MMD4SolR",
+                   lambda *args, **kwargs: MockMMD4SolR(*args, **kwargs))
+        mp.setattr("dmci.distributors.solr_dist.IndexMMD",
+                   lambda *args, **kwargs: MockIndexMMD(*args, **kwargs))
+        mp.setattr(MockIndexMMD, "get_dataset", causeException)
+
+        tstDist = SolRDist("insert", xml_file=mockXml)
+        assert tstDist.is_valid()
+        assert tstDist._add() == (
+            False,
+            "Could not look up no-test-250ba38f-1081-4669-a429-f378c569db32 "
+            "in SolR. Reason: Test Exception"
+        )
+
+
 def testDistSolR_AddSuccessfulWithRelatedDataset(mockXml, monkeypatch):
     """ Test that the _add function successfully completes with the
     correct return message.
