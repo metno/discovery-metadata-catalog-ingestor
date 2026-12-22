@@ -305,6 +305,58 @@ def testApiApp_PersistAgainAfterModification(client, monkeypatch):
 # END Test testApiApp_PersistAgainAfterModification
 
 
+def _raise_runtime_error(*args, **kwargs):
+    raise RuntimeError("boom")
+
+
+@pytest.mark.api
+def testApiApp_UnexpectedErrorCleansWorkdir(client, tmpDir, monkeypatch):
+    """An unexpected exception must not leave the job file in the
+    cache folder, but save it in the rejected folder with a reason.
+    """
+    workDir = client.application._conf.distributor_cache
+    # Own rejected folder, as the one from the fixture is shared with other tests
+    rejectDir = os.path.join(tmpDir, "api_unexpected_rejected")
+    os.makedirs(rejectDir, exist_ok=True)
+    client.application._conf.rejected_jobs_path = rejectDir
+
+    for f in os.listdir(workDir):
+        if f.endswith(".xml"):
+            os.unlink(os.path.join(workDir, f))
+
+    def jobFiles(path):
+        return [f for f in os.listdir(path) if os.path.isfile(os.path.join(path, f))]
+
+    # Exception while distributing
+    with monkeypatch.context() as mp:
+        mp.setattr("dmci.api.app.Worker.validate", lambda *a: (True, "", MOCK_XML))
+        mp.setattr("dmci.api.app.Worker.distribute", _raise_runtime_error)
+        assert client.post("/v1/insert", data=MOCK_XML).status_code == 500
+        assert jobFiles(workDir) == []
+        rejected = jobFiles(rejectDir)
+        assert sorted(f[-4:] for f in rejected) == [".txt", ".xml"]
+        reason = [f for f in rejected if f.endswith(".txt")][0]
+        assert "RuntimeError: boom" in readFile(os.path.join(rejectDir, reason))
+
+    # Exception while validating
+    with monkeypatch.context() as mp:
+        mp.setattr("dmci.api.app.Worker.validate", _raise_runtime_error)
+        assert client.post("/v1/update", data=MOCK_XML).status_code == 500
+        assert client.post("/v1/validate", data=MOCK_XML).status_code == 500
+        assert jobFiles(workDir) == []
+
+    # The rejected folder is unavailable, the job file is still removed
+    with monkeypatch.context() as mp:
+        mp.setattr("dmci.api.app.Worker.validate", lambda *a: (True, "", MOCK_XML))
+        mp.setattr("dmci.api.app.Worker.distribute", _raise_runtime_error)
+        mp.setattr("shutil.copy", causeOSError)
+        assert client.post("/v1/insert", data=MOCK_XML).status_code == 500
+        assert jobFiles(workDir) == []
+
+
+# END Test testApiApp_UnexpectedErrorCleansWorkdir
+
+
 @pytest.mark.api
 def testApiApp_DeleteRequests(client, monkeypatch):
     """Test api delete request."""
