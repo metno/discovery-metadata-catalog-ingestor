@@ -25,6 +25,20 @@ pip install -r requirements.txt
 
 The `xslt/mmd-to-geonorge.xsl` and `xsd/mmd_strict.xsd` files are needed from [github.com/metno/mmd](https://github.com/metno/mmd), and should be set as the values of to the `mmd_xsl_path` and `mmd_xsd_path` config variables.
 
+## Development Environment
+
+```bash
+mamba env create -f environment.yml   # env "dmci", installs the package with pip install .
+mamba activate dmci
+./run_checks.sh                       # py_compile, codespell, ruff, pylint, flake8, mypy,
+                                      # complexipy, pytest and shellcheck
+./run_dummy.sh                        # start the API with dummy_config.yaml (file distributor)
+```
+
+The tests use the MMD schema and XSLT files from the MMD version set by `ARG MMD_VERSION` in the
+`Dockerfile`. They are fetched into `tests/files/mmd` by `tests/fetch_mmd.sh`, which `run_checks.sh`
+and `run_dummy.sh` call automatically. To update MMD, change that one line in the `Dockerfile`.
+
 ## Environment Variables
 
 The package reads the following environment variables.

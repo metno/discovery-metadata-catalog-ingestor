@@ -26,6 +26,8 @@ jobs:
           pip install -r requirements.txt
           pip install pytest-timeout
           pip install pytest-cov
+      - name: Fetch MMD schema (version from Dockerfile)
+        run: tests/fetch_mmd.sh
       - name: Run Tests
         run: python -m pytest -v --cov=dmci --timeout=60
       - name: Upload to Codecov
