@@ -17,70 +17,73 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import os
-import yaml
+from __future__ import annotations
+
 import logging
+import os
+from dataclasses import dataclass, field
+from typing import Any
+
+import yaml
 
 logger = logging.getLogger(__name__)
 
 
-class Config():
+@dataclass
+class Config:
+    """Configuration values read from the DMCI config file."""
 
-    def __init__(self):
+    # Paths
+    pkg_root: str = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
 
-        # Paths
-        self.pkg_root = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+    # Core Values
+    call_distributors: list = field(default_factory=list)
+    distributor_cache: str | None = None
+    rejected_jobs_path: str | None = None
+    max_permitted_size: int = 100000  # Size of files permitted through API
+    mmd_xsl_path: str | None = None
+    mmd_xsd_path: str | None = None
+    path_to_parent_list: str | None = None
 
-        # Core Values
-        self.call_distributors = []
-        self.distributor_cache = None
-        self.rejected_jobs_path = None
-        self.max_permitted_size = 100000  # Size of files permitted through API
-        self.mmd_xsl_path = None
-        self.mmd_xsd_path = None
-        self.path_to_parent_list = None
+    # PyCSW Distributor
+    csw_service_url: str | None = None
 
-        # PyCSW Distributor
-        self.csw_service_url = None
+    # Environment-dependent web catalog url
+    catalog_url: str | None = None
+    # Environment-dependent suffix
+    env_string: str | None = None
 
-        # Environment-dependent web catalog url
-        self.catalog_url = None
-        # Environment-dependent suffix
-        self.env_string = None
+    # File Distributor
+    file_archive_path: str | None = None
 
-        # File Distributor
-        self.file_archive_path = None
+    # SolR Distributor
+    solr_service_url: str | None = None
+    solr_username: str | None = None
+    solr_password: str | None = None
+    authentication: Any | None = None
+    fail_on_missing_parent: bool = True
+    commit_on_delete: bool = False
 
-        # SolR Distributor
-        self.solr_service_url = None
-        self.solr_username = None
-        self.solr_password = None
-        self.authentication = None
-        self.fail_on_missing_parent = True
-        self.commit_on_delete = False
+    # Internals
+    _raw_conf: dict = field(default_factory=dict)
 
-        # Internals
-        self._raw_conf = {}
-
-        return
-
-    def readConfig(self, configFile=None):
-        """Read the config file. If the configFile variable is not set,
+    def read_config(self, config_file=None):
+        """Read the config file. If the config_file variable is not set,
         the class will look for the file in the source root folder.
         """
-        if configFile is None:
-            configFile = os.path.join(self.pkg_root, "config.yaml")
+        if config_file is None:
+            config_file = os.path.join(self.pkg_root, "config.yaml")
 
-        if not os.path.isfile(configFile):
-            logger.error("Config file not found: %s", configFile)
+        if not os.path.isfile(config_file):
+            logger.error("Config file not found: %s", config_file)
             return False
 
         try:
-            with open(configFile, mode="r", encoding="utf8") as inFile:
-                self._raw_conf = yaml.safe_load(inFile)
-            logger.debug("Read config from: %s", configFile)
-        except Exception as e:
-            logger.error("Could not read file: %s", configFile)
+            with open(config_file, mode="r", encoding="utf8") as in_file:
+                self._raw_conf = yaml.safe_load(in_file)
+            logger.debug("Read config from: %s", config_file)
+        except (OSError, yaml.YAMLError) as e:
+            logger.error("Could not read file: %s", config_file)
             logger.error(str(e))
             return False
 
@@ -111,15 +114,11 @@ class Config():
         self.mmd_xsd_path = conf.get("mmd_xsd_path", self.mmd_xsd_path)
         self.path_to_parent_list = conf.get("path_to_parent_list", self.path_to_parent_list)
 
-        return
-
     def _read_pycsw(self):
         """Read config values under 'pycsw'."""
         conf = self._raw_conf.get("pycsw", {})
 
         self.csw_service_url = conf.get("csw_service_url", self.csw_service_url)
-
-        return
 
     def _read_solr(self):
         """Read config values under 'solr'."""
@@ -130,8 +129,6 @@ class Config():
         self.solr_username = conf.get("solr_username", self.solr_username)
         self.solr_password = conf.get("solr_password", self.solr_password)
 
-        return
-
     def _read_customization(self):
         """Read config values under 'customization'."""
         conf = self._raw_conf.get("customization", {})
@@ -139,15 +136,11 @@ class Config():
         self.catalog_url = conf.get("catalog_url", self.catalog_url)
         self.env_string = conf.get("env_string", self.env_string)
 
-        return
-
     def _read_file(self):
         """Read config values under 'pycsw'."""
         conf = self._raw_conf.get("file", {})
 
         self.file_archive_path = conf.get("file_archive_path", self.file_archive_path)
-
-        return
 
     def _validate_config(self):
         """Check config variable dependencies. It needs to be called

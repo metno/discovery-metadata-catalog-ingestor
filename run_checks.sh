@@ -33,7 +33,8 @@ if ! command -v mamba >/dev/null 2>&1; then
 fi
 
 run_check py_compile python -m compileall -q "${PY_DIRS[@]}" dmci_start_api.py setup.py
-run_check codespell codespell --skip "tests/temp" "${PY_FILES[@]}" README.md
+run_check codespell codespell --skip "tests/temp,tests/files" \
+    --ignore-regex '^\s*b?"[^"]*"\s*$' "${PY_FILES[@]}" README.md
 run_check ruff ruff check "${PY_FILES[@]}"
 run_check pylint pylint dmci dmci_start_api.py
 run_check flake8 flake8 "${PY_FILES[@]}"

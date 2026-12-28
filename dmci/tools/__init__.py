@@ -21,7 +21,9 @@ limitations under the License.
 """
 
 from dmci.tools.check_mmd import CheckMMD
+from dmci.tools.metadata_id import get_metadata_id
 
 __all__ = [
     "CheckMMD",
+    "get_metadata_id",
 ]

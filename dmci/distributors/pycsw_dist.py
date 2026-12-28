@@ -17,50 +17,35 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import uuid
 import logging
-import requests
+import uuid
 
+import requests
 from lxml import etree
 
-from dmci.distributors.distributor import Distributor, DistCmd
+from dmci.distributors.distributor import DistCmd, Distributor
+from dmci.tools import get_metadata_id
 
 logger = logging.getLogger(__name__)
 
+REQUEST_TIMEOUT = 60  # seconds, for requests to the PyCSW service
+
 
 class PyCSWDist(Distributor):
+    """Distributor that inserts, updates and deletes records in PyCSW."""
 
     TOTAL_DELETED = "total_deleted"
     TOTAL_INSERTED = "total_inserted"
     TOTAL_UPDATED = "total_updated"
-    STATUS = [TOTAL_DELETED, TOTAL_INSERTED, TOTAL_UPDATED]
+    STATUS = (TOTAL_DELETED, TOTAL_INSERTED, TOTAL_UPDATED)
 
-    def __init__(self, cmd, xml_file=None, metadata_UUID=None, worker=None, **kwargs):
-        super().__init__(cmd, xml_file, metadata_UUID, worker, **kwargs)
-        return
-
-    def run(self):
-        """Run function to handle insert, update or delete
-
-        Returns
-        -------
-        status : bool
-            True if successful insert, update or delete
-            False if not
-        """
-        status = False
-        msg = "No job was run"
-        if not self.is_valid():
-            return False, "The run job is invalid"
-
-        if self._cmd == DistCmd.UPDATE:
-            status, msg = self._update()
-        elif self._cmd == DistCmd.DELETE:
-            status, msg = self._delete()
-        elif self._cmd == DistCmd.INSERT:
-            status, msg = self._insert()
-
-        return status, msg
+    def _command_handlers(self):
+        """Map each command to the function that handles it."""
+        return {
+            DistCmd.INSERT: self._insert,
+            DistCmd.UPDATE: self._update,
+            DistCmd.DELETE: self._delete,
+        }
 
     def _translate(self):
         """Convert from MMD to ISO19139, Norwegian INSPIRE profile."""
@@ -73,7 +58,7 @@ class PyCSWDist(Distributor):
             new_doc = transform(xml_doc, path_to_parent_list=etree.XSLT.strparam(
                 self._path_to_parent_list))
             result = etree.tostring(new_doc, pretty_print=False, encoding="utf-8")
-        except Exception as e:
+        except (etree.LxmlError, OSError, TypeError) as e:
             logger.error("Failed to translate MMD to ISO19139")
             logger.debug(str(e))
 
@@ -104,21 +89,20 @@ class PyCSWDist(Distributor):
         way dmci is designed, it is easier to update the full document by first
         deleting the current entry, then inserting the new version.
         """
-        from dmci.api.worker import Worker
-        with open(self._xml_file) as fn:
+        with open(self._xml_file, encoding="utf-8") as fn:
             data = fn.read()
         xml_doc = etree.fromstring(data)
-        namespace, file_uuid = Worker._get_metadata_id(xml_doc)
+        namespace, file_uuid = get_metadata_id(xml_doc)
         if file_uuid == "":
             return False, "No UUID found in XML file"
         if namespace == "":
             return False, "No namespace found in XML file"
         try:
-            self._metadata_UUID = uuid.UUID(file_uuid)
+            self._metadata_uuid = uuid.UUID(file_uuid)
             logger.debug("File UUID: %s", str(file_uuid))
-        except Exception as e:
+        except ValueError as e:
             logger.error(str(e))
-            return False, f"Could not parse UUID: {str(file_uuid)}"
+            return False, f"Could not parse UUID: {file_uuid!s}"
 
         del_status, del_response_text = self._delete()
         if not del_status:
@@ -126,15 +110,14 @@ class PyCSWDist(Distributor):
         ins_status, ins_response_text = self._insert()
         if not ins_status:
             return ins_status, ins_response_text
-        else:
-            response_text = ins_response_text.replace("insert", "update")
+        response_text = ins_response_text.replace("insert", "update")
         # Handle insertion
         return ins_status, response_text
 
     def _delete(self):
         """Delete entry with a specified metadata_id."""
-        identifier = self._construct_identifier(self._worker._namespace, self._metadata_UUID)
-        logger.debug(f"Deleting file: {identifier}")
+        identifier = self._construct_identifier(self._worker.namespace, self._metadata_uuid)
+        logger.debug("Deleting file: %s", identifier)
 
         headers = requests.structures.CaseInsensitiveDict()
         headers["Content-Type"] = "application/xml"
@@ -153,13 +136,13 @@ class PyCSWDist(Distributor):
             '      <ogc:Filter>'
             '        <ogc:PropertyIsEqualTo>'
             '          <ogc:PropertyName>apiso:Identifier</ogc:PropertyName>'
-            '          <ogc:Literal>%s</ogc:Literal>'
+            f'          <ogc:Literal>{identifier}</ogc:Literal>'
             '        </ogc:PropertyIsEqualTo>'
             '      </ogc:Filter>'
             '    </csw:Constraint>'
             '  </csw:Delete>'
             '</csw:Transaction>'
-        ) % identifier
+        )
         return self._post_request(headers, xml_as_string, "delete", self.TOTAL_DELETED)
 
     def _get_transaction_status(self, key, resp):
@@ -215,7 +198,7 @@ class PyCSWDist(Distributor):
         status = False
         try:
             root = etree.fromstring(text.encode("utf-8").strip())
-        except Exception as e:
+        except (etree.LxmlError, ValueError, TypeError) as e:
             logger.error("Could not parse response XML from PyCSW")
             logger.debug(str(e))
             return status
@@ -227,21 +210,21 @@ class PyCSWDist(Distributor):
         n_upd = "0"
         n_del = "0"
 
-        if root.tag == "{%s}ExceptionReport" % ns_ows:
-            node = root.find("{%s}Exception" % ns_ows, root.nsmap)
+        if root.tag == f"{{{ns_ows}}}ExceptionReport":
+            node = root.find(f"{{{ns_ows}}}Exception", root.nsmap)
             msg = "Unknown Error"
             if node is not None:
-                msg = node.findtext("{%s}ExceptionText" % ns_ows, "Unknown Error", root.nsmap)
+                msg = node.findtext(f"{{{ns_ows}}}ExceptionText", "Unknown Error", root.nsmap)
             else:
                 msg = "Unknown Error"
             logger.error(msg)
 
-        elif root.tag == "{%s}TransactionResponse" % ns_csw:
-            node = root.find("{%s}TransactionSummary" % ns_csw, root.nsmap)
+        elif root.tag == f"{{{ns_csw}}}TransactionResponse":
+            node = root.find(f"{{{ns_csw}}}TransactionSummary", root.nsmap)
             if node is not None:
-                n_ins = node.findtext("{%s}totalInserted" % ns_csw, "0", root.nsmap)
-                n_upd = node.findtext("{%s}totalUpdated" % ns_csw, "0", root.nsmap)
-                n_del = node.findtext("{%s}totalDeleted" % ns_csw, "0", root.nsmap)
+                n_ins = node.findtext(f"{{{ns_csw}}}totalInserted", "0", root.nsmap)
+                n_upd = node.findtext(f"{{{ns_csw}}}totalUpdated", "0", root.nsmap)
+                n_del = node.findtext(f"{{{ns_csw}}}totalDeleted", "0", root.nsmap)
 
         else:
             msg = "This should not happen"
@@ -282,12 +265,13 @@ class PyCSWDist(Distributor):
             status or error message.
         """
         try:
-            resp = requests.post(self._conf.csw_service_url, headers=headers, data=xml)
-        except Exception as e:
+            resp = requests.post(
+                self._conf.csw_service_url, headers=headers, data=xml, timeout=REQUEST_TIMEOUT
+            )
+        except requests.RequestException as e:
             logger.error(str(e))
             return False, (
-                "%s: service unavailable. Failed to %s." %
-                (self._conf.csw_service_url, cmd)
+                f"{self._conf.csw_service_url}: service unavailable. Failed to {cmd}."
             )
         status = self._get_transaction_status(key, resp)
         logger.debug(cmd + " status: " + str(status) + ". With response: " + resp.text)

@@ -18,11 +18,11 @@ limitations under the License.
 """
 
 import os
+from unittest import mock
+
 import pytest
 import requests
-
 from lxml import etree
-from unittest import mock
 from tools import causeException
 
 from dmci.api.worker import Worker
@@ -35,7 +35,7 @@ class mockResp:
 
 
 class mockWorker:
-    _namespace = ""
+    namespace = ""
 
 
 @pytest.mark.dist
@@ -43,10 +43,10 @@ def testDistPyCSW_Init(tmpUUID):
     """Test the PyCSWDist class init."""
     # Check that it initialises properly by running some of the simple
     # Distributor class tests
-    assert PyCSWDist("insert", metadata_UUID=tmpUUID).is_valid() is False
-    assert PyCSWDist("update", metadata_UUID=tmpUUID).is_valid() is False
-    assert PyCSWDist("delete", metadata_UUID=tmpUUID).is_valid() is True
-    assert PyCSWDist("blabla", metadata_UUID=tmpUUID).is_valid() is False
+    assert PyCSWDist("insert", metadata_uuid=tmpUUID).is_valid() is False
+    assert PyCSWDist("update", metadata_uuid=tmpUUID).is_valid() is False
+    assert PyCSWDist("delete", metadata_uuid=tmpUUID).is_valid() is True
+    assert PyCSWDist("blabla", metadata_uuid=tmpUUID).is_valid() is False
 
 # END Test testDistPyCSW_Init
 
@@ -55,8 +55,8 @@ def testDistPyCSW_Init(tmpUUID):
 def testDistPyCSW_Run(tmpUUID):
     """Test the run command with invalid parameters."""
     # WRONG command test
-    assert PyCSWDist("blabla", metadata_UUID=tmpUUID).run() == (False, "The run job is invalid")
-    assert PyCSWDist("insert", metadata_UUID=tmpUUID).run() == (False, "The run job is invalid")
+    assert PyCSWDist("blabla", metadata_uuid=tmpUUID).run() == (False, "The run job is invalid")
+    assert PyCSWDist("insert", metadata_uuid=tmpUUID).run() == (False, "The run job is invalid")
 
 # END Test testDistPyCSW_Run
 
@@ -106,8 +106,8 @@ def testDistPyCSW_Update(monkeypatch, filesDir, mockXslt, tmpUUID, tmpConf):
     """Test update commands via run()."""
 
     tstWorker = Worker("update", None, None)
-    tstWorker._file_metadata_id = tmpUUID
-    tstWorker._namespace = "no.test"
+    tstWorker.file_metadata_id = tmpUUID
+    tstWorker.namespace = "no.test"
     tstWorker._conf = tmpConf
 
     mockXml = os.path.join(filesDir, "reference", "mmd_file.xml")
@@ -123,7 +123,7 @@ def testDistPyCSW_Update(monkeypatch, filesDir, mockXslt, tmpUUID, tmpConf):
         tstPyCSW._worker = tstWorker
         tstPyCSW._conf.mmd_xsl_path = mockXslt
         assert tstPyCSW.run() == (True, "Mock response")
-        tstPyCSW._worker._namespace = "test.no"
+        tstPyCSW._worker.namespace = "test.no"
         assert tstPyCSW.run() == (True, "Mock response")
 
     # Update returns False
@@ -166,22 +166,23 @@ def testDistPyCSW_Update(monkeypatch, filesDir, mockXslt, tmpUUID, tmpConf):
                 "http://localhost: service unavailable. Failed to insert."
             )
 
-    # Worker._get_metadata_id returns empty file_uuid, i.e., file_uuid = "".
+    # get_metadata_id returns empty file_uuid, i.e., file_uuid = "".
     with monkeypatch.context() as mp:
-        mp.setattr(Worker, "_get_metadata_id", lambda *a, **k: ("no.test", ""))
+        mp.setattr("dmci.distributors.pycsw_dist.get_metadata_id", lambda *a, **k: ("no.test", ""))
         tstPyCSW = PyCSWDist("update", xml_file=mockXml)
         assert tstPyCSW.run() == (False, "No UUID found in XML file")
 
-    # Worker._get_metadata_id returns empty namespace, i.e., namespace = "".
+    # get_metadata_id returns empty namespace, i.e., namespace = "".
     with monkeypatch.context() as mp:
-        mp.setattr(Worker, "_get_metadata_id",
+        mp.setattr("dmci.distributors.pycsw_dist.get_metadata_id",
                    lambda *a, **k: ("", "3f289fcc-022b-4b62-bbbb-b001304a6e09"))
         tstPyCSW = PyCSWDist("update", xml_file=mockXml)
         assert tstPyCSW.run() == (False, "No namespace found in XML file")
 
-    # Worker._get_metadata_id returns invalid file_uuid, e.g., file_uuid = "123".
+    # get_metadata_id returns invalid file_uuid, e.g., file_uuid = "123".
     with monkeypatch.context() as mp:
-        mp.setattr(Worker, "_get_metadata_id", lambda *a, **k: ("no.test", "123"))
+        mp.setattr("dmci.distributors.pycsw_dist.get_metadata_id",
+                   lambda *a, **k: ("no.test", "123"))
         tstPyCSW = PyCSWDist("update", xml_file=mockXml)
         assert tstPyCSW.run() == (False, "Could not parse UUID: 123")
 
@@ -202,10 +203,10 @@ def testDistPyCSW_Delete(monkeypatch, mockXml, tmpUUID, tmpConf):
         )
         mp.setattr(PyCSWDist, "_get_transaction_status", lambda *a: True)
         with pytest.raises(ValueError):
-            res = PyCSWDist("delete", metadata_UUID=tmpUUID, worker=mockWorker).run()
+            res = PyCSWDist("delete", metadata_uuid=tmpUUID, worker=mockWorker).run()
 
-        mockWorker._namespace = "test.no"
-        res = PyCSWDist("delete", metadata_UUID=tmpUUID, worker=mockWorker).run()
+        mockWorker.namespace = "test.no"
+        res = PyCSWDist("delete", metadata_uuid=tmpUUID, worker=mockWorker).run()
         assert res == (True, "Mock response")
 
     # delete returns false
@@ -214,15 +215,15 @@ def testDistPyCSW_Delete(monkeypatch, mockXml, tmpUUID, tmpConf):
             "dmci.distributors.pycsw_dist.requests.post", lambda *a, **k: mockResp
         )
         mp.setattr(PyCSWDist, "_get_transaction_status", lambda *a: False)
-        mockWorker._namespace = "test.no"
-        res = PyCSWDist("delete", metadata_UUID=tmpUUID, worker=mockWorker).run()
+        mockWorker.namespace = "test.no"
+        res = PyCSWDist("delete", metadata_uuid=tmpUUID, worker=mockWorker).run()
         assert res == (False, "Mock response")
 
     # Delete returns False if http post request fails
     with monkeypatch.context() as mp:
         mp.setattr(
             "dmci.distributors.pycsw_dist.requests.post", causeException)
-        tstPyCSW = PyCSWDist("delete", metadata_UUID=tmpUUID, worker=mockWorker)
+        tstPyCSW = PyCSWDist("delete", metadata_uuid=tmpUUID, worker=mockWorker)
         tstPyCSW._conf = tmpConf
         assert tstPyCSW.run() == (False,
                                   "http://localhost: service unavailable. Failed to delete.")
@@ -289,7 +290,7 @@ def testDistPyCSW_GetTransactionStatus(monkeypatch, mockXml, caplog):
     assert PyCSWDist("insert", xml_file=mockXml)._get_transaction_status("tull", resp) is False
     assert "Input key must be one of: total_deleted, total_inserted, total_updated" in caplog.text
 
-    # invalud response object
+    # invalid response object
     resp = "hei"
     assert PyCSWDist(
         "insert", xml_file=mockXml
@@ -417,7 +418,7 @@ def testDistPyCSW_ReadResponse(mockXml, caplog):
         '</csw:TransactionResponse>'
     )
     assert PyCSWDist(
-        "delete", metadata_UUID=md_id
+        "delete", metadata_uuid=md_id
     )._read_response_text(
         "total_deleted", text
     ) is True
@@ -444,7 +445,7 @@ def testDistPyCSW_ReadResponse(mockXml, caplog):
         '</csw:TransactionResponse>'
     )
     assert PyCSWDist(
-        "delete", metadata_UUID=md_id
+        "delete", metadata_uuid=md_id
     )._read_response_text(
         "total_deleted", text
     ) is False
@@ -464,7 +465,7 @@ def testDistPyCSW_ReadResponse(mockXml, caplog):
         '</SomeNewTagName>'
     )
     assert PyCSWDist(
-        "delete", metadata_UUID=md_id
+        "delete", metadata_uuid=md_id
     )._read_response_text(
         "total_deleted", text
     ) is False

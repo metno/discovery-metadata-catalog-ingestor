@@ -118,7 +118,7 @@ The API uses HTTP return codes, and expected returns are:
 
     200 for validated and queued requests.
     404 for non-implemented commands.
-    413 for files being bigger than treshold (Default is 10MB, given as max_permitted_size)
+    413 for files being bigger than threshold (Default is 10MB, given as max_permitted_size)
     500 for validation errors and other internal server problems
     507 if file could not be saved to the work queue
 

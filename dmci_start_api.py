@@ -23,5 +23,5 @@ import os
 os.curdir = os.path.abspath(os.path.dirname(__file__))
 
 if __name__ == "__main__":
-    import dmci
-    dmci.api_main()
+    from dmci.main import api_main
+    api_main()

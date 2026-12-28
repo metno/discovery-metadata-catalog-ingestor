@@ -18,9 +18,9 @@ limitations under the License.
 """
 
 import os
+
 import lxml
 import pytest
-
 from tools import causeOSError, readFile
 
 from dmci.api.worker import Worker
@@ -33,10 +33,10 @@ def testDistFile_Init(tmpUUID):
     """Test the FileDist class init."""
     # Check that it initialises properly by running some of the simple
     # Distributor class tests
-    assert FileDist("insert", metadata_UUID=tmpUUID).is_valid() is False
-    assert FileDist("update", metadata_UUID=tmpUUID).is_valid() is False
-    assert FileDist("delete", metadata_UUID=tmpUUID).is_valid() is True
-    assert FileDist("blabla", metadata_UUID=tmpUUID).is_valid() is False
+    assert FileDist("insert", metadata_uuid=tmpUUID).is_valid() is False
+    assert FileDist("update", metadata_uuid=tmpUUID).is_valid() is False
+    assert FileDist("delete", metadata_uuid=tmpUUID).is_valid() is True
+    assert FileDist("blabla", metadata_uuid=tmpUUID).is_valid() is False
 
 # END Test testDistFile_Init
 
@@ -80,7 +80,7 @@ def testDistFile_InsertUpdate(tmpDir, filesDir, monkeypatch):
     passXML = lxml.etree.fromstring(bytes(readFile(passFile), "utf-8"))
     tstWorker = Worker("insert", passFile, None)
     assert tstWorker._extract_metadata_id(passXML) is True
-    assert tstWorker._file_metadata_id is not None
+    assert tstWorker.file_metadata_id is not None
 
     # No file archive path set
     tstDist = FileDist("insert", xml_file=passFile)
@@ -92,14 +92,14 @@ def testDistFile_InsertUpdate(tmpDir, filesDir, monkeypatch):
 
     # Invalid identifier set
     tstDist._worker = tstWorker
-    goodUUID = tstWorker._file_metadata_id
-    tstWorker._file_metadata_id = "123456789abcdefghijkl"
+    goodUUID = tstWorker.file_metadata_id
+    tstWorker.file_metadata_id = "123456789abcdefghijkl"
     assert tstDist.run() == (
         False, "No valid metadata_identifier provided, cannot archive file"
     )
 
     # Should have a valid identifier from here on
-    tstWorker._file_metadata_id = goodUUID
+    tstWorker.file_metadata_id = goodUUID
 
     # Fail the making of folders
     with monkeypatch.context() as mp:
@@ -164,7 +164,7 @@ def testDistFile_Delete(tmpDir, filesDir, monkeypatch):
     passXML = lxml.etree.fromstring(bytes(readFile(passFile), "utf-8"))
     tstWorker = Worker("insert", passFile, None)
     assert tstWorker._extract_metadata_id(passXML) is True
-    assert tstWorker._file_metadata_id is not None
+    assert tstWorker.file_metadata_id is not None
 
     tstDist = FileDist("insert", xml_file=passFile)
     tstDist._conf.file_archive_path = archDir
@@ -178,7 +178,7 @@ def testDistFile_Delete(tmpDir, filesDir, monkeypatch):
 
     # Try to delete with no identifier set
     tstDist._cmd = DistCmd.DELETE
-    goodUUID = tstWorker._file_metadata_id
+    goodUUID = tstWorker.file_metadata_id
 
     tstWorker._metadata_id = "123456789abcdefghijkl"
     assert tstDist.run() == (
@@ -186,7 +186,7 @@ def testDistFile_Delete(tmpDir, filesDir, monkeypatch):
     )
 
     # Set the identifier and try to delete again, but fail on unlink
-    tstDist._metadata_UUID = goodUUID
+    tstDist._metadata_uuid = goodUUID
     with monkeypatch.context() as mp:
         mp.setattr("os.unlink", causeOSError)
         assert tstDist.run() == (

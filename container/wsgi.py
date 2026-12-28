@@ -20,13 +20,13 @@ limitations under the License.
 import os
 import sys
 
-from prometheus_flask_exporter.multiprocess import GunicornPrometheusMetrics
 from prometheus_client import CollectorRegistry
+from prometheus_flask_exporter.multiprocess import GunicornPrometheusMetrics
 
-from dmci.api import App
 from dmci import CONFIG
+from dmci.api import App
 
-if not CONFIG.readConfig(configFile=os.environ.get("DMCI_CONFIG", None)):
+if not CONFIG.read_config(config_file=os.environ.get("DMCI_CONFIG", None)):
     sys.exit(1)
 
 
