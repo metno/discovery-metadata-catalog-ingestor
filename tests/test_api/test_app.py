@@ -19,18 +19,18 @@ limitations under the License.
 
 import os
 import uuid
-import pytest
+
 import flask
-
-from tools import readFile
-from tools import writeFile
-
-from tools import causeOSError
-from tools import causePermissionError
-from tools import causeSameFileError
-from tools import causeShUtilError
-
+import pytest
 from prometheus_client import REGISTRY
+from tools import (
+    causeOSError,
+    causePermissionError,
+    causeSameFileError,
+    causeShUtilError,
+    readFile,
+    writeFile,
+)
 
 from dmci.api import App
 
@@ -57,8 +57,6 @@ def client(tmpDir, tmpConf, mockXsd, monkeypatch):
 
     with app.test_client() as client:
         yield client
-
-    return
 
 
 @pytest.mark.api
@@ -114,7 +112,7 @@ def testApiApp_EndPoints(client):
 
 class MockException:
     def __init__(self, *args, **kwargs):
-        raise Exception
+        raise OSError
 
 
 @pytest.mark.api
@@ -325,7 +323,7 @@ def testApiApp_DeleteRequests(client, monkeypatch):
             "dmci.api.app.Worker.distribute", lambda *a: (False, False, [], f, s, e)
         )
 
-        response = client.post("/v1/delete/%s" % testUUID, data=MOCK_XML)
+        response = client.post(f"/v1/delete/{testUUID}", data=MOCK_XML)
         assert response.status_code == 500
         assert response.data == (
             b"The following distributors failed: A, B\n"
@@ -339,7 +337,7 @@ def testApiApp_DeleteRequests(client, monkeypatch):
         mp.setattr(
             "dmci.api.app.Worker.distribute", lambda *a: (True, True, [], [], [], [])
         )
-        response = client.post("/v1/delete/%s" % testUUID, data=MOCK_XML)
+        response = client.post(f"/v1/delete/{testUUID}", data=MOCK_XML)
         assert response.status_code == 200
         assert response.data == b"Everything is OK\n"
 
@@ -412,20 +410,20 @@ def testApiApp_CheckMetadataId():
     assert App._check_metadata_id("test:" + testUUID, env_string="TEST") == (
         None,
         None,
-        "Dataset metadata_id " "namespace is wrong: " "test",
+        "Dataset metadata_id namespace is wrong: test",
     )
 
-    # With namespace but the wrong one for prod environement
-    assert App._check_metadata_id("test.dev:"+testUUID, env_string=None) == (None, None,
-                                                                             "Dataset metadata_id "
-                                                                             "namespace is wrong "
-                                                                             "for production: "
-                                                                             "test.dev")
-    assert App._check_metadata_id("test.staging:"+testUUID) == (None, None,
-                                                                "Dataset metadata_id "
-                                                                "namespace is wrong "
-                                                                "for production: "
-                                                                "test.staging")
+    # With namespace but the wrong one for prod environment
+    assert App._check_metadata_id("test.dev:"+testUUID, env_string=None) == (
+        None,
+        None,
+        "Dataset metadata_id namespace is wrong for production: test.dev",
+    )
+    assert App._check_metadata_id("test.staging:"+testUUID) == (
+        None,
+        None,
+        "Dataset metadata_id namespace is wrong for production: test.staging",
+    )
 
     # With namespace, defined env_string, but present in call
     assert App._check_metadata_id("test.TEST:" + testUUID, env_string="TEST") == (

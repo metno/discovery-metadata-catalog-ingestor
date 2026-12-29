@@ -18,11 +18,10 @@ limitations under the License.
 """
 
 import os
-import pytest
 
+import pytest
 from lxml import etree
 from metvocab import CFStandard, MMDVocab
-
 from tools import causeOSError
 
 from dmci.tools import CheckMMD

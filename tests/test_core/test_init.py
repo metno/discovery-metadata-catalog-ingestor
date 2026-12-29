@@ -17,15 +17,15 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import os
-import pytest
 import logging
+import os
 
-import dmci
-
+import pytest
 from tools import readFile
 
+import dmci
 from dmci.config import Config
+from dmci.main import api_main
 
 
 @pytest.mark.core
@@ -69,22 +69,22 @@ def testCoreInit_Logger(tmpDir):
 @pytest.mark.core
 def testCoreInit_ApiMain(monkeypatch, rootDir):
     """Test the API entry point function."""
-    class mockAPI():
+    class mockAPI:
         def __init__(self):
             pass
 
         def run(self):
             return
 
-    monkeypatch.setattr("dmci.PrometheusMetrics", lambda x: False)
+    monkeypatch.setattr("dmci.main.PrometheusMetrics", lambda x: False)
 
     exampleConf = os.path.join(rootDir, "example_config.yaml")
     monkeypatch.setenv("DMCI_CONFIG", exampleConf)
-    monkeypatch.setattr("dmci.api.App", mockAPI)
+    monkeypatch.setattr("dmci.main.App", mockAPI)
 
     # Invalid config
     with pytest.raises(SystemExit) as sysExit:
-        dmci.api_main()
+        api_main()
 
     assert sysExit.type == SystemExit
     assert sysExit.value.code == 1
@@ -92,7 +92,7 @@ def testCoreInit_ApiMain(monkeypatch, rootDir):
     # Valid config
     monkeypatch.setattr(Config, "_validate_config", lambda *a: True)
     with pytest.raises(SystemExit) as sysExit:
-        dmci.api_main()
+        api_main()
 
     assert sysExit.type == SystemExit
     assert sysExit.value.code is None

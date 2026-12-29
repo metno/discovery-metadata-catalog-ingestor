@@ -23,22 +23,22 @@ from uuid import UUID
 
 import lxml
 import pytest
+from tools import readFile
 
 from dmci.api.worker import Worker
 from dmci.distributors import FileDist, PyCSWDist
 from dmci.tools import CheckMMD
-from tools import readFile
 
 
 @pytest.mark.api
 def testApiWorker_Init():
     """Test the Worker class init."""
-    assert Worker(None, None, None)._dist_cmd is None
-    assert Worker("insert", None, None)._dist_cmd == "insert"
-    assert Worker("update", None, None)._dist_cmd == "update"
-    assert Worker("delete", None, None)._dist_cmd == "delete"
-    assert Worker("blabla", None, None)._dist_cmd is None
-    assert Worker(None, None, None, a=1)._kwargs == {"a": 1}
+    assert Worker(None, None, None)._dist_args["cmd"] is None
+    assert Worker("insert", None, None)._dist_args["cmd"] == "insert"
+    assert Worker("update", None, None)._dist_args["cmd"] == "update"
+    assert Worker("delete", None, None)._dist_args["cmd"] == "delete"
+    assert Worker("blabla", None, None)._dist_args["cmd"] is None
+    assert Worker(None, None, None, md_uuid=1)._dist_args["metadata_uuid"] == 1
 
 
 # END Test testApiWorker_Init
@@ -56,7 +56,7 @@ def testApiWorker_Distributor(tmpConf, mockXml, monkeypatch):
 
         tstWorker = Worker("insert", None, None)
         tstWorker._conf = tmpConf
-        tstWorker._dist_xml_file = mockXml
+        tstWorker._dist_args["xml_file"] = mockXml
 
         status, valid, called, failed, skipped, failed_msg = tstWorker.distribute()
         assert status is True
@@ -73,7 +73,7 @@ def testApiWorker_Distributor(tmpConf, mockXml, monkeypatch):
 
         tstWorker = Worker("insert", None, None)
         tstWorker._conf = tmpConf
-        tstWorker._dist_xml_file = mockXml
+        tstWorker._dist_args["xml_file"] = mockXml
 
         status, valid, called, failed, skipped, failed_msg = tstWorker.distribute()
         assert status is False
@@ -86,8 +86,8 @@ def testApiWorker_Distributor(tmpConf, mockXml, monkeypatch):
     # Call the distributor function with the wrong parameters
     tstWorker = Worker("insert", None, None)
     tstWorker._conf = tmpConf
-    tstWorker._dist_cmd = "blabla"
-    tstWorker._dist_xml_file = "/path/to/nowhere"
+    tstWorker._dist_args["cmd"] = "blabla"
+    tstWorker._dist_args["xml_file"] = "/path/to/nowhere"
 
     status, valid, called, failed, skipped, failed_msg = tstWorker.distribute()
     assert status is True  # No jobs were run since all were skipped
@@ -134,8 +134,10 @@ def testApiWorker_Validator(monkeypatch, filesDir):
     parseFailData = bytes(readFile(parseFailFile), "utf-8")
     assert parseFailWorker.validate(parseFailData) == (
         False,
-        "Opening and ending tag mismatch: short_name line 141 and platform,"
-        " line 149, column 18 (<string>, line 149)",
+        (
+            "Opening and ending tag mismatch: short_name line 141 and platform,"
+            " line 149, column 18 (<string>, line 149)"
+        ),
         parseFailData,
     )
 
@@ -207,7 +209,7 @@ def testApiWorker_NamespaceReplacement(filesDir):
 
     # Valid XML
     passData = bytes(readFile(passFile), "utf-8")
-    valid, msg, passData = passWorker.validate(passData)
+    valid, _msg, passData = passWorker.validate(passData)
     assert valid is True
 
     match_meta_id = re.search(
@@ -293,7 +295,7 @@ def testApiWorker_ParentNamespaceReplacement(filesDir):
     badparentidFile = os.path.join(filesDir, "api", "malformedparentid.xml")
     badparentWorker = Worker("none", badparentidFile, xsdObj)
     badparentData = bytes(readFile(badparentidFile), "utf-8")
-    valid, msg, data = badparentWorker.validate(badparentData)
+    valid, msg, _data = badparentWorker.validate(badparentData)
     assert valid is False
     assert (
         msg == "Malformed parent dataset identifier [b'64db6102-14ce-41e9-b93b-61dbb2cb8b4e']"
@@ -315,7 +317,7 @@ def testApiWorker_CheckInfoContent(monkeypatch, filesDir):
         False,
         "Input must be bytes type",
     )
-    assert tstWorker._file_metadata_id is None
+    assert tstWorker.file_metadata_id is None
 
     # Valid data format
     with monkeypatch.context() as mp:
@@ -325,7 +327,7 @@ def testApiWorker_CheckInfoContent(monkeypatch, filesDir):
             True,
             "Input MMD XML file is ok",
         )
-        assert isinstance(tstWorker._file_metadata_id, UUID)
+        assert isinstance(tstWorker.file_metadata_id, UUID)
 
     # Valid data format, invalid content
     with monkeypatch.context() as mp:
@@ -390,66 +392,66 @@ def testApiWorker_ExtractMetaDataID(filesDir, mockXml):
 
     no_namespaced_UUID = (
         '<mmd:mmd xmlns:mmd="http://www.met.no/schema/mmd" xmlns:gml="http://www.opengis.net/gml">'
-        "  <mmd:metadata_identifier>%s</mmd:metadata_identifier>"
+        "  <mmd:metadata_identifier>{}</mmd:metadata_identifier>"
         "</mmd:mmd>"
-    ) % ("a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b")
+    ).format("a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b")
 
     # ":a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b".split(":") returns two strings:
     # "" and "a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b"
     # This test invokes empty return for namespace
     namespaced_UUID_empty_return = (
         '<mmd:mmd xmlns:mmd="http://www.met.no/schema/mmd" xmlns:gml="http://www.opengis.net/gml">'
-        "  <mmd:metadata_identifier>%s</mmd:metadata_identifier>"
+        "  <mmd:metadata_identifier>{}</mmd:metadata_identifier>"
         "</mmd:mmd>"
-    ) % (":a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b")
+    ).format(":a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b")
 
     # format "test:no:a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b" is wrong (should be "test.no:UUID")
     namespaced_UUID_too_many = (
         '<mmd:mmd xmlns:mmd="http://www.met.no/schema/mmd" xmlns:gml="http://www.opengis.net/gml">'
-        "  <mmd:metadata_identifier>%s</mmd:metadata_identifier>"
+        "  <mmd:metadata_identifier>{}</mmd:metadata_identifier>"
         "</mmd:mmd>"
-    ) % ("test:no:a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b")
+    ).format("test:no:a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b")
 
     # Valid File with Namespace
     passXML = lxml.etree.fromstring(bytes(readFile(passFile), "utf-8"))
     tstWorker = Worker("insert", passFile, None)
     assert tstWorker._extract_metadata_id(passXML) is True
-    assert tstWorker._namespace == "test.no"
-    assert tstWorker._file_metadata_id is not None
+    assert tstWorker.namespace == "test.no"
+    assert tstWorker.file_metadata_id is not None
 
     # Valid mmd with no namespace
     passXML = lxml.etree.fromstring(bytes(no_namespaced_UUID, "utf-8"))
     tstWorker = Worker("insert", passFile, None)
     assert tstWorker._extract_metadata_id(passXML) is False
-    assert tstWorker._file_metadata_id is None
-    assert tstWorker._namespace is None
+    assert tstWorker.file_metadata_id is None
+    assert tstWorker.namespace is None
 
     passXML = lxml.etree.fromstring(bytes(namespaced_UUID_empty_return, "utf-8"))
     tstWorker = Worker("insert", passFile, None)
     assert tstWorker._extract_metadata_id(passXML) is False
-    assert tstWorker._file_metadata_id is None
-    assert tstWorker._namespace is None
+    assert tstWorker.file_metadata_id is None
+    assert tstWorker.namespace is None
 
     # MMD with invalid namespace
     passXML = lxml.etree.fromstring(bytes(namespaced_UUID_too_many, "utf-8"))
     tstWorker = Worker("insert", passFile, None)
     assert tstWorker._extract_metadata_id(passXML) is False
-    assert tstWorker._file_metadata_id is None
-    assert tstWorker._namespace is None
+    assert tstWorker.file_metadata_id is None
+    assert tstWorker.namespace is None
 
     # Invalid File
     mockData = lxml.etree.fromstring(bytes(readFile(mockXml), "utf-8"))
     tstWorker = Worker("insert", mockXml, None)
     assert tstWorker._extract_metadata_id(mockData) is False
-    assert tstWorker._file_metadata_id is None
-    assert tstWorker._namespace is None
+    assert tstWorker.file_metadata_id is None
+    assert tstWorker.namespace is None
 
     # Invalid UUID
     failXML = lxml.etree.fromstring(bytes(readFile(failFile), "utf-8"))
     tstWorker = Worker("insert", failFile, None)
     assert tstWorker._extract_metadata_id(failXML) is False
-    assert tstWorker._file_metadata_id is None
-    assert tstWorker._namespace is None
+    assert tstWorker.file_metadata_id is None
+    assert tstWorker.namespace is None
 
 
 # END Test testApiWorker_ExtractMetaDataID
