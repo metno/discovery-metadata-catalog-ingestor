@@ -28,12 +28,7 @@
   Note: upstream tags v2.1.0-v2.2.3 report `__version__ = "2.1.0"`.
 
 **Next steps**
-1. Done: commits moved to local branch `ai_review` (3 commits
-   ahead of `origin/main`; local `main` reset to `origin/main`).
-   Not pushed yet; push with `git push -u origin ai_review`.
-2. Accepted (user decision): `Config` R0902 stays; flat config API
-   kept. Revisit only if the config is restructured.
-3. Future task: migrate `dmci/distributors/solr_dist.py` to
+1. Migrate `dmci/distributors/solr_dist.py` to
    solrindexer v4 (tested v4.0.4).
    - v4 removed `solrindexer.indexdata` (`IndexMMD`, `MMD4SolR`);
      it now has `solrindexer.indexer.BulkIndexer` and a rewritten
@@ -42,7 +37,9 @@
      commit calls; find their v4 equivalents (or reimplement).
    - Update `tests/test_dist/test_solr_dist.py`, then bump the pin in
      `setup.cfg` and `requirements.txt`.
-4. Future task: migrate mmd to v4.0
+2. Future task: migrate mmd to v4.0
+3. Accepted (user decision): `Config` R0902 stays; flat config API
+   kept. Revisit only if the config is restructured.
 
 **Open questions**
 - Is v4 behaviour (e.g. parent handling, always_commit) acceptable
