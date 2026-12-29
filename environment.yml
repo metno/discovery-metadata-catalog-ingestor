@@ -1,0 +1,23 @@
+name: dmci
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - lxml
+  - flask
+  - requests
+  - pyyaml
+  - pytest
+  - pytest-cov
+  # Checkers used by run_checks.sh
+  - flake8
+  - ruff
+  - pylint
+  - mypy
+  - codespell
+  - complexipy
+  - shellcheck
+  - pip:
+      # Installs dmci with its git-hosted dependencies (metvocab, solrindexer)
+      - .

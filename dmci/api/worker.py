@@ -20,43 +20,43 @@ limitations under the License.
 import logging
 import re
 import uuid
+from typing import ClassVar
 
 from lxml import etree
 
 from dmci import CONFIG
 from dmci.distributors import FileDist, PyCSWDist, SolRDist
-from dmci.tools import CheckMMD
+from dmci.tools import CheckMMD, get_metadata_id
 
 logger = logging.getLogger(__name__)
 
 
 class Worker:
+    """Validate an MMD file and run it through the distributors."""
 
-    CALL_MAP = {"file": FileDist, "pycsw": PyCSWDist, "solr": SolRDist}
+    CALL_MAP: ClassVar[dict] = {"file": FileDist, "pycsw": PyCSWDist, "solr": SolRDist}
 
     def __init__(self, cmd, xml_file, xsd_validator, **kwargs):
 
         self._conf = CONFIG
 
-        self._dist_cmd = None
-        self._dist_xml_file = xml_file
-        if cmd in ("insert", "update", "delete"):
-            self._dist_cmd = cmd
+        # Arguments passed on to the distributors
+        self._dist_args = {
+            "cmd": cmd if cmd in ("insert", "update", "delete") else None,
+            "xml_file": xml_file,
+            # ID as given from API
+            "metadata_uuid": kwargs.get("md_uuid", None),
+            "path_to_parent_list": kwargs.get("path_to_parent_list", None),
+        }
 
-        self._kwargs = kwargs
-
-        # ID as given from API
-        self._dist_metadata_id_uuid = kwargs.get("md_uuid", None)
-        self._namespace = kwargs.get("md_namespace", "")
+        self.namespace = kwargs.get("md_namespace", "")
         # Metadata ID read from file given as input to the API
-        self._file_metadata_id = None
+        self.file_metadata_id = None
         self._file_title_en = None
 
         # XML Validator
         # Created by the app object as it is potentially slow to set up
         self._xsd_obj = xsd_validator
-
-        return
 
     ##
     #  Methods
@@ -91,7 +91,7 @@ class Worker:
         try:
             valid = self._xsd_obj.validate(etree.fromstring(data))
             msg = repr(self._xsd_obj.error_log)
-        except Exception as e:
+        except (etree.LxmlError, ValueError) as e:
             return False, str(e), data
 
         if valid:
@@ -103,69 +103,85 @@ class Worker:
             # Make sure that datasets in dev (e.g., no.met.dev) and
             # staging (e.g., no.met.staging) cannot be added to wrong
             # environments
-            if (".dev" in self._namespace and self._conf.env_string != "dev") or (
-                ".staging" in self._namespace and self._conf.env_string != "staging"
+            if (".dev" in self.namespace and self._conf.env_string != "dev") or (
+                ".staging" in self.namespace and self._conf.env_string != "staging"
             ):
                 msg = (
-                    f"Namespace {self._namespace} does not match "
+                    f"Namespace {self.namespace} does not match "
                     f"the env {self._conf.env_string}"
                 )
                 return False, msg, data
 
             if self._conf.env_string:
-
-                # Append env string to namespace in metadata_identifier
-                logger.debug("Identifier namespace: %s" % self._namespace)
-                logger.debug("Environment customization: %s" % self._conf.env_string)
-                ns_re_pattern = re.compile(r"\w.\w." + self._conf.env_string)
-
-                if re.search(ns_re_pattern, self._namespace) is None:
-                    full_namespace = f"{self._namespace}.{self._conf.env_string}"
-                    data = re.sub(
-                        str.encode(f"<mmd:metadata_identifier>{self._namespace}"),
-                        str.encode(f"<mmd:metadata_identifier>{full_namespace}"),
-                        data,
-                    )
-                    self._namespace = full_namespace
-
-                # Append env string to the namespace in the parent block, if present
-                if bool(
-                    re.search(b'<mmd:related_dataset relation_type="parent">', data)
-                ):
-                    match_parent_block = re.search(
-                        b'<mmd:related_dataset relation_type="parent">(.+?)</mmd:related_dataset>',
-                        data,
-                    )
-                    found_parent_block_content = match_parent_block.group(1)
-                    found_parent_block_content = found_parent_block_content.split(b":")
-                    if len(found_parent_block_content) != 2:
-                        err = f"Malformed parent dataset identifier {found_parent_block_content}"
-                        logger.error(err)
-                        return False, err, data
-                    old_parent_namespace = found_parent_block_content[0].decode()
-                    logger.debug("Parent dataset namespace: %s" % old_parent_namespace)
-                    if re.search(ns_re_pattern, old_parent_namespace) is None:
-                        new_parent_namespace = (
-                            f"{old_parent_namespace}.{self._conf.env_string}"
-                        )
-                        data = re.sub(
-                            str.encode(
-                                f"<mmd:related_dataset "
-                                f'relation_type="parent">{old_parent_namespace}'
-                            ),
-                            str.encode(
-                                f"<mmd:related_dataset "
-                                f'relation_type="parent">{new_parent_namespace}'
-                            ),
-                            data,
-                        )
+                valid, msg, data = self._append_env_string(data)
+                if not valid:
+                    return valid, msg, data
 
             # Add landing page info
             data = self._add_landing_page(
-                data, self._conf.catalog_url, self._file_metadata_id
+                data, self._conf.catalog_url, self.file_metadata_id
             )
 
         return valid, msg, data
+
+    def _append_env_string(self, data):
+        """Append the env string to the namespace in the metadata
+        identifier, and in the parent block if present.
+
+        Parameters
+        ----------
+        data : bytes
+            bytes representation of the xml data
+
+        Returns
+        -------
+        valid : bool
+            False if the parent identifier is malformed
+        msg : str
+            Error message, empty if valid
+        data : bytes
+            bytes representation of the (modified) xml data
+        """
+        logger.debug("Identifier namespace: %s", self.namespace)
+        logger.debug("Environment customization: %s", self._conf.env_string)
+        ns_re_pattern = re.compile(r"\w.\w." + self._conf.env_string)
+
+        if re.search(ns_re_pattern, self.namespace) is None:
+            full_namespace = f"{self.namespace}.{self._conf.env_string}"
+            data = re.sub(
+                str.encode(f"<mmd:metadata_identifier>{self.namespace}"),
+                str.encode(f"<mmd:metadata_identifier>{full_namespace}"),
+                data,
+            )
+            self.namespace = full_namespace
+
+        # Append env string to the namespace in the parent block, if present
+        if not re.search(b'<mmd:related_dataset relation_type="parent">', data):
+            return True, "", data
+
+        match_parent_block = re.search(
+            b'<mmd:related_dataset relation_type="parent">(.+?)</mmd:related_dataset>',
+            data,
+        )
+        found_parent_block_content = match_parent_block.group(1).split(b":")
+        if len(found_parent_block_content) != 2:
+            err = f"Malformed parent dataset identifier {found_parent_block_content}"
+            logger.error(err)
+            return False, err, data
+        old_parent_namespace = found_parent_block_content[0].decode()
+        logger.debug("Parent dataset namespace: %s", old_parent_namespace)
+        if re.search(ns_re_pattern, old_parent_namespace) is None:
+            new_parent_namespace = f"{old_parent_namespace}.{self._conf.env_string}"
+            data = re.sub(
+                str.encode(
+                    f'<mmd:related_dataset relation_type="parent">{old_parent_namespace}'
+                ),
+                str.encode(
+                    f'<mmd:related_dataset relation_type="parent">{new_parent_namespace}'
+                ),
+                data,
+            )
+        return True, "", data
 
     def distribute(self):
         """Loop through all distributors listed in the config and call
@@ -198,11 +214,11 @@ class Worker:
                 skipped.append(dist)
                 continue
             obj = self.CALL_MAP[dist](
-                self._dist_cmd,
-                xml_file=self._dist_xml_file,
-                metadata_UUID=self._dist_metadata_id_uuid,
+                self._dist_args["cmd"],
+                xml_file=self._dist_args["xml_file"],
+                metadata_uuid=self._dist_args["metadata_uuid"],
                 worker=self,
-                path_to_parent_list=self._kwargs.get("path_to_parent_list", None),
+                path_to_parent_list=self._dist_args["path_to_parent_list"],
             )
             valid &= obj.is_valid()
             if obj.is_valid():
@@ -235,8 +251,10 @@ class Worker:
         if not valid:
             return (
                 False,
-                f"Input MMD XML file has no valid uri:UUID metadata_identifier \n"
-                f" Title: {self._file_title_en} ",
+                (
+                    "Input MMD XML file has no valid uri:UUID metadata_identifier \n"
+                    f" Title: {self._file_title_en} "
+                ),
             )
 
         # Check XML file
@@ -256,11 +274,11 @@ class Worker:
 
         return valid, msg
 
-    def _add_landing_page(self, data, catalog_url, uuid):
+    def _add_landing_page(self, data, catalog_url, dataset_uuid):
         """Inserts the landing page info in the data bytes string and returns the modified string
         <related_information>
            <type>Dataset landing page</type>
-           <resource>https://data.met.no/dataset/{uuid}</resource>
+           <resource>https://data.met.no/dataset/{dataset_uuid}</resource>
         </related_information>"""
 
         # each of the related_information types has its own block so we do not eed to worry
@@ -271,7 +289,7 @@ class Worker:
             end_mod = str.encode(
                 f"\n  <mmd:related_information>\n    <mmd:type>Dataset landing page</mmd:type>"
                 f"\n    <mmd:description/>"
-                f"\n    <mmd:resource>{catalog_url}/dataset/{uuid}</mmd:resource>"
+                f"\n    <mmd:resource>{catalog_url}/dataset/{dataset_uuid}</mmd:resource>"
                 f"\n  </mmd:related_information>\n</mmd:mmd>\n"
             )
             data_mod = re.sub(matchstring_end, end_mod, data)
@@ -286,7 +304,7 @@ class Worker:
             found_datasetlandingpage = match_datasetlandingpage.group(1)
             datasetlandingpage_mod = str.encode(
                 f"\n    <mmd:description/>\n    "
-                f"<mmd:resource>{catalog_url}/dataset/{uuid}</mmd:resource>\n  "
+                f"<mmd:resource>{catalog_url}/dataset/{dataset_uuid}</mmd:resource>\n  "
             )
             data_mod = re.sub(found_datasetlandingpage, datasetlandingpage_mod, data)
 
@@ -302,9 +320,9 @@ class Worker:
             if either is missing, or if metadata_id can not be cast
             as UUID type
         """
-        self._file_metadata_id = None
-        self._namespace = None
-        namespace, file_uuid = self._get_metadata_id(xml_doc)
+        self.file_metadata_id = None
+        self.namespace = None
+        namespace, file_uuid = get_metadata_id(xml_doc)
         if file_uuid == "":
             logger.error("No UUID found in XML file")
             return False
@@ -313,45 +331,14 @@ class Worker:
             return False
 
         try:
-            self._file_metadata_id = uuid.UUID(file_uuid)
+            self.file_metadata_id = uuid.UUID(file_uuid)
             logger.debug("File UUID: %s", str(file_uuid))
-        except Exception as e:
+        except ValueError as e:
             logger.error("Could not parse UUID: '%s'", str(file_uuid))
             logger.error(str(e))
             return False
-        self._namespace = namespace
+        self.namespace = namespace
         return True
-
-    @staticmethod
-    def _get_metadata_id(xml_doc):
-        """Extract the metadata_identifier from the xml object.
-
-        Returns
-        -------
-        namespace : str
-            Namespace if this is found, otherwise empty string
-        file_uuid : str
-            File UUID if this is found, otherwise empty string
-        """
-        file_uuid = ""
-        namespace = ""
-        for xml_entry in xml_doc:
-            local = etree.QName(xml_entry)
-            if local.localname == "metadata_identifier":
-                # only accept if format is uri:UUID, both need to be present
-                words = xml_entry.text.split(":")
-                if len(words) != 2:
-                    logger.error("metadata_identifier not formed as namespace:UUID")
-                    return "", ""
-                namespace, file_uuid = words
-
-                logger.info(
-                    "XML file metadata_identifier: %s:%s" % (namespace, file_uuid)
-                )
-                logger.debug("XML file metadata_identifier namespace: %s", namespace)
-                logger.debug("XML file metadata_identifier UUID: %s", file_uuid)
-                break
-        return namespace, file_uuid
 
     def _extract_title(self, xml_doc):
         title = ""

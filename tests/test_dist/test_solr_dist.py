@@ -16,8 +16,9 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 """
-import pytest
 import uuid
+
+import pytest
 from tools import causeException
 
 from dmci.distributors import SolRDist
@@ -77,7 +78,7 @@ class mockResp:
 
 
 class mockWorker:
-    _namespace = ""
+    namespace = ""
 
 
 @pytest.mark.dist
@@ -85,10 +86,10 @@ def testDistSolR_Init(tmpUUID, solr_ping_ok):
     """Test the SolRDist class init."""
     # Check that it initialises properly by running some of the simple
     # Distributor class tests
-    assert SolRDist("insert", metadata_UUID=tmpUUID).is_valid() is False
-    assert SolRDist("update", metadata_UUID=tmpUUID).is_valid() is False
-    assert SolRDist("delete", metadata_UUID=tmpUUID).is_valid() is True
-    assert SolRDist("blabla", metadata_UUID=tmpUUID).is_valid() is False
+    assert SolRDist("insert", metadata_uuid=tmpUUID).is_valid() is False
+    assert SolRDist("update", metadata_uuid=tmpUUID).is_valid() is False
+    assert SolRDist("delete", metadata_uuid=tmpUUID).is_valid() is True
+    assert SolRDist("blabla", metadata_uuid=tmpUUID).is_valid() is False
 
 
 @pytest.mark.dist
@@ -152,7 +153,7 @@ def testDistSolR_AddMMD4SolRRaisesException(mockXml, monkeypatch, solr_ping_ok):
     with monkeypatch.context() as mp:
         mp.setattr("dmci.distributors.solr_dist.MMD4SolR", causeException)
         assert tstDist._add() == (
-            False, "Could not read file %s: Test Exception" % mockXml
+            False, f"Could not read file {mockXml}: Test Exception"
         )
 
 
@@ -177,7 +178,7 @@ def testDistSolR_AddSuccessful(mockXml, monkeypatch):
         # exception
         mp.setattr(MockIndexMMD, "index_record", causeException)
         assert tstDist._add() == (
-            False, "Could not index file %s, in SolR. Reason: Test Exception" % mockXml
+            False, f"Could not index file {mockXml}, in SolR. Reason: Test Exception"
         )
 
 
@@ -248,7 +249,7 @@ def testDistSolR_AddSuccessfulWithRelatedDataset(mockXml, monkeypatch):
         # exception
         mp.setattr(MockIndexMMD, "index_record", causeException)
         assert tstDist._add() == (
-            False, "Could not index file %s, in SolR. Reason: Test Exception" % mockXml
+            False, f"Could not index file {mockXml}, in SolR. Reason: Test Exception"
         )
 
         # And failing when it fails to update_parent
@@ -270,7 +271,7 @@ def testDistSolR_AddTosolrRaisesException(mockXml, monkeypatch, solr_ping_ok):
         mp.setattr(MockMMD4SolR, "tosolr", causeException)
         tstDist = SolRDist("insert", xml_file=mockXml)
         assert tstDist._add() == (
-            False, "Could not process the file %s: Test Exception" % mockXml
+            False, f"Could not process the file {mockXml}: Test Exception"
         )
 
 
@@ -333,7 +334,7 @@ def testDistSolR_Delete(monkeypatch, mockXml, solr_ping_ok):
     assert SolRDist("delete").run() == (False, "The run job is invalid")
     assert SolRDist("delete", xml_file=mockXml).run() == (False, "The run job is invalid")
 
-    assert SolRDist("delete", metadata_UUID=md_uuid, worker=mockWorker).is_valid()
+    assert SolRDist("delete", metadata_uuid=md_uuid, worker=mockWorker).is_valid()
 
     # mysolr.delete with and without namespace
     with monkeypatch.context() as mp:
@@ -342,8 +343,8 @@ def testDistSolR_Delete(monkeypatch, mockXml, solr_ping_ok):
             ("Mock Response", my_id)
         )
         with pytest.raises(ValueError):
-            res = SolRDist("delete", metadata_UUID=md_uuid, worker=mockWorker).run()
+            res = SolRDist("delete", metadata_uuid=md_uuid, worker=mockWorker).run()
 
-        mockWorker._namespace = "no.test"
-        res = SolRDist("delete", metadata_UUID=md_uuid, worker=mockWorker).run()
+        mockWorker.namespace = "no.test"
+        res = SolRDist("delete", metadata_uuid=md_uuid, worker=mockWorker).run()
         assert res == ("Mock Response", "no.test:250ba38f-1081-4669-a429-f378c569db32")

@@ -17,15 +17,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-__package__ = "dmci"
 __version__ = "0.2.21"
 
-import os
-import sys
 import logging
+import os
 
 from dmci.config import Config
-from prometheus_flask_exporter import PrometheusMetrics
 
 
 def _init_logging(log_obj):
@@ -38,7 +35,7 @@ def _init_logging(log_obj):
     if hasattr(logging, want_level):
         log_level = getattr(logging, want_level)
     else:
-        print("Invalid logging level '%s' in environment variable DMCI_LOGLEVEL" % want_level)
+        print(f"Invalid logging level '{want_level}' in environment variable DMCI_LOGLEVEL")
         log_level = logging.INFO
 
     if log_level < logging.INFO:
@@ -61,8 +58,6 @@ def _init_logging(log_obj):
         h_file.setFormatter(log_format)
         log_obj.addHandler(h_file)
 
-    return
-
 
 # Logging Setup
 # Must be called before the CONFIG object is created
@@ -71,17 +66,3 @@ _init_logging(logger)
 
 # Create config object
 CONFIG = Config()
-
-
-def api_main():
-    """This is the main entry point for the api process."""
-    from dmci.api import App
-
-    if not CONFIG.readConfig(configFile=os.environ.get("DMCI_CONFIG", None)):
-        sys.exit(1)
-
-    dmci_app = App()
-    PrometheusMetrics(dmci_app)
-    sys.exit(dmci_app.run())
-
-# END api_main entry point

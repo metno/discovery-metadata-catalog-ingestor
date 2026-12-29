@@ -14,6 +14,10 @@ __pycache__
 /config.yaml
 /workdir
 
+# MMD schema files fetched by tests/fetch_mmd.sh
+/tests/files/mmd/*
+!/tests/files/mmd/parent-uuid-list.xml
+
 # Setuptools
 /build/
 /dist/

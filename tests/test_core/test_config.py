@@ -18,8 +18,8 @@ limitations under the License.
 """
 
 import os
-import pytest
 
+import pytest
 from tools import causeOSError
 
 from dmci.config import Config
@@ -34,15 +34,15 @@ def testCoreConfig_ReadFile(filesDir, monkeypatch):
     confFile = os.path.join(filesDir, "core", "config.yaml")
 
     # Fake path
-    assert not theConf.readConfig(configFile="not_a_real_file")
+    assert not theConf.read_config(config_file="not_a_real_file")
 
     # Cause the open command to fail
     with monkeypatch.context() as mp:
         mp.setattr("builtins.open", causeOSError)
-        assert not theConf.readConfig(configFile=confFile)
+        assert not theConf.read_config(config_file=confFile)
 
     # Successful raw read
-    theConf.readConfig(configFile=confFile)
+    theConf.read_config(config_file=confFile)
 
     # Check the values read
     assert theConf._raw_conf["groupOne"]["keyOne"] == 1
@@ -52,7 +52,7 @@ def testCoreConfig_ReadFile(filesDir, monkeypatch):
 
     # Read with no file path set, but a folder that contains the test file
     theConf.pkg_root = os.path.join(filesDir, "core")
-    theConf.readConfig(configFile=None)
+    theConf.read_config(config_file=None)
     assert theConf._raw_conf["groupOne"]["keyOne"] == 1
     assert theConf._raw_conf["groupOne"]["keyTwo"] == "two"
     assert theConf._raw_conf["groupOne"]["keyThree"] is None
@@ -78,7 +78,7 @@ def testCoreConfig_Validate(rootDir, filesDir, tmpDir):
     theConf.path_to_parent_list = "path"
 
     # Check the values from example_config.yaml are read
-    theConf.readConfig(configFile=exampleConf)
+    theConf.read_config(config_file=exampleConf)
 
     assert theConf.call_distributors == ["file", "pycsw", "solr"]
     assert theConf.distributor_cache is None

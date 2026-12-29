@@ -17,9 +17,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import requests
+
 
 # File I/O
-
 def readFile(fileName):
     """Returns the content of a file as a string."""
     with open(fileName, mode="r", encoding="utf8") as inFile:
@@ -65,6 +66,6 @@ def causeShUtilError(*args, **kwargs):
 
 
 def causeException(*args, **kwargs):
-    raise Exception("Test Exception")
+    raise requests.exceptions.ConnectionError("Test Exception")
 
 # End tools
