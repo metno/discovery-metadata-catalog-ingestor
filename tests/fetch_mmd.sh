@@ -19,7 +19,8 @@ if [[ -z "${MMD_REPO}" || -z "${MMD_VERSION}" ]]; then
     exit 1
 fi
 
-if [[ -f "${MARKER}" && "$(cat "${MARKER}")" == "${MMD_VERSION}" ]]; then
+if [[ -f "${MARKER}" && "$(cat "${MARKER}")" == "${MMD_VERSION}" \
+    && -f "${DST}/mmd.xsd" && -f "${DST}/mmd-to-geonorge.xsl" ]]; then
     echo "MMD ${MMD_VERSION} already present in ${DST}"
     exit 0
 fi
