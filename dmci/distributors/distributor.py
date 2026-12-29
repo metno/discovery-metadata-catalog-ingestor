@@ -17,10 +17,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import logging
 import os
 import uuid
-import logging
-
 from enum import Enum
 
 from dmci import CONFIG
@@ -29,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 
 class DistCmd(Enum):
+    """The commands supported by the distributors."""
 
     INSERT = 0
     UPDATE = 1
@@ -37,84 +37,91 @@ class DistCmd(Enum):
 # END Enum DistCmd
 
 
-class Distributor():
+class Distributor:
+    """Base class for the distributors."""
 
-    def __init__(self, cmd, xml_file=None, metadata_UUID=None, worker=None, **kwargs):
+    def __init__(self, cmd, xml_file=None, metadata_uuid=None, worker=None, **kwargs):
 
         self._conf = CONFIG
-        self._valid = False
 
         self._cmd = None
         self._xml_file = None
         self._path_to_parent_list = None
-        self._metadata_UUID = None
+        self._metadata_uuid = None
         self._worker = worker
-        self._kwargs = kwargs
 
+        self._valid = self._setup(
+            cmd, xml_file, metadata_uuid, kwargs.get("path_to_parent_list", None)
+        )
+
+    def _setup(self, cmd, xml_file, metadata_uuid, path_to_parent_list):
+        """Check the input and set the corresponding attributes.
+
+        Returns
+        -------
+        bool
+            True if the input is valid, otherwise False
+        """
+        error = self._input_error(cmd, xml_file, metadata_uuid, path_to_parent_list)
+        if error is not None:
+            logger.error(error)
+            return False
+        self._cmd = DistCmd[str(cmd).upper()]
+        self._xml_file = xml_file
+        self._metadata_uuid = metadata_uuid
+        self._path_to_parent_list = path_to_parent_list
+        return True
+
+    @staticmethod
+    def _input_error(cmd, xml_file, metadata_uuid, path_to_parent_list):
+        """Return a description of the first input problem, or None."""
         tmpcmd = str(cmd).upper()
-        if tmpcmd in DistCmd.__members__:
-            self._cmd = DistCmd[tmpcmd]
-            self._valid = True
-        else:
-            logger.error("Unsupported command '%s'" % str(cmd))
-            self._valid = False
-            return
+        error = None
+        if tmpcmd not in DistCmd.__members__:
+            error = f"Unsupported command '{cmd}'"
+        elif (xml_file is None) == (metadata_uuid is None):
+            error = "Either xml_file or metadata_uuid must be specified, but not both"
+        elif xml_file is not None and not os.path.isfile(xml_file):
+            error = f"File does not exist: {xml_file}"
+        elif xml_file is None and not (
+            isinstance(metadata_uuid, uuid.UUID) and metadata_uuid
+        ):
+            error = "Metadata identifier must be a valid UUID"
+        elif path_to_parent_list is not None and not os.path.isfile(path_to_parent_list):
+            error = f"File does not exist: {path_to_parent_list}"
+        elif DistCmd[tmpcmd] in (DistCmd.UPDATE, DistCmd.INSERT) and xml_file is None:
+            error = f"Command '{cmd}' requires `xml_file` to be specified"
+        elif DistCmd[tmpcmd] == DistCmd.DELETE and metadata_uuid is None:
+            error = f"Command '{cmd}' requires `metadata_uuid` to be specified"
+        return error
 
-        if (xml_file is None) ^ (metadata_UUID is None):
-            if xml_file is not None:
-                if os.path.isfile(xml_file):
-                    self._xml_file = xml_file
-                    self._valid = True
-                else:
-                    logger.error("File does not exist: %s" % str(xml_file))
-                    self._valid = False
-                    return
-
-            if metadata_UUID is not None:
-                if isinstance(metadata_UUID, uuid.UUID) and metadata_UUID:
-                    self._metadata_UUID = metadata_UUID
-                    self._valid = True
-                else:
-                    logger.error("Metadata identifier must be a valid UUID")
-                    self._valid = False
-                    return
-        else:
-            logger.error("Either xml_file or metadata_UUID must be specified, but not both")
-            self._valid = False
-            return
-
-        self._path_to_parent_list = kwargs.get('path_to_parent_list', None)
-        if self._path_to_parent_list is not None:
-            if os.path.isfile(kwargs['path_to_parent_list']):
-                self._path_to_parent_list = kwargs['path_to_parent_list']
-                self._valid = True
-            else:
-                logger.error("File does not exist: %s" % str(kwargs['path_to_parent_list']))
-                self._valid = False
-                return
-
-        # Check consistency between command and data
-        if self._cmd in (DistCmd.UPDATE, DistCmd.INSERT) and self._xml_file is None:
-            logger.error("Command '%s' requires `xml_file` to be specified" % str(cmd))
-            self._valid = False
-            return
-
-        if self._cmd == DistCmd.DELETE and self._metadata_UUID is None:
-            logger.error("Command '%s' requires `metadata_UUID` to be specified" % str(cmd))
-            self._valid = False
-            return
-
-        return
+    def _command_handlers(self):
+        """Return a dict mapping DistCmd to handler; implemented in subclasses."""
+        raise NotImplementedError
 
     def run(self):
-        """The main run function to be implemented in each subclass."""
-        raise NotImplementedError
+        """Run the job handling the command of this distributor.
+
+        Returns
+        -------
+        tuple of (bool, str)
+            True if the insert, update or delete was successful,
+            False if not, and a message.
+        """
+        handlers = self._command_handlers()
+        if not self.is_valid():
+            return False, "The run job is invalid"
+        handler = handlers.get(self._cmd)
+        if handler is None:
+            return False, "No job was run"
+        return handler()
 
     ##
     #  Getters
     ##
 
     def is_valid(self):
+        """Return True if the distributor was set up with valid input."""
         return self._valid
 
     @staticmethod

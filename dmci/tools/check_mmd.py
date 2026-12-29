@@ -18,16 +18,16 @@ limitations under the License.
 """
 
 import logging
-
-from metvocab import CFStandard, MMDVocab
+from urllib.parse import urlparse
 
 from lxml import etree
-from urllib.parse import urlparse
+from metvocab import CFStandard, MMDVocab
 
 logger = logging.getLogger(__name__)
 
 
-class CheckMMD():
+class CheckMMD:
+    """Check the content of an MMD file against the MMD vocabularies."""
 
     def __init__(self):
 
@@ -39,30 +39,21 @@ class CheckMMD():
         self._cf_standard.init_vocab()
         self._status_ok &= self._cf_standard.is_initialised
 
-        self._access_constraing = MMDVocab("mmd", "https://vocab.met.no/mmd/Access_Constraint")
-        self._access_constraing.init_vocab()
-        self._status_ok &= self._access_constraing.is_initialised
-
-        self._activity_type = MMDVocab("mmd", "https://vocab.met.no/mmd/Activity_Type")
-        self._activity_type.init_vocab()
-        self._status_ok &= self._activity_type.is_initialised
-
-        self._operational_status = MMDVocab("mmd", "https://vocab.met.no/mmd/Operational_Status")
-        self._operational_status.init_vocab()
-        self._status_ok &= self._operational_status.is_initialised
-
-        self._use_constraint = MMDVocab("mmd", "https://vocab.met.no/mmd/Use_Constraint")
-        self._use_constraint.init_vocab()
-        self._status_ok &= self._use_constraint.is_initialised
-
-        return
+        self._vocabs = {
+            "access_constraint": MMDVocab("mmd", "https://vocab.met.no/mmd/Access_Constraint"),
+            "activity_type": MMDVocab("mmd", "https://vocab.met.no/mmd/Activity_Type"),
+            "operational_status": MMDVocab("mmd", "https://vocab.met.no/mmd/Operational_Status"),
+            "use_constraint": MMDVocab("mmd", "https://vocab.met.no/mmd/Use_Constraint"),
+        }
+        for vocab in self._vocabs.values():
+            vocab.init_vocab()
+            self._status_ok &= vocab.is_initialised
 
     def clear(self):
         """Clear the status data."""
         self._status_pass = []
         self._status_fail = []
         self._status_ok = True
-        return
 
     def status(self):
         """Return the status of checks run since last clear."""
@@ -100,33 +91,33 @@ class CheckMMD():
             child_ns = etree.QName(child)
             tag = child_ns.localname
             if tag not in keys:
-                err.append("The element '%s' is not a valid rectangle element." % tag)
+                err.append(f"The element '{tag}' is not a valid rectangle element.")
                 ok = False
             try:
                 directions[tag] = float(child.text)
             except ValueError:
-                err.append("Value of rectangle element '%s' is not a number." % tag)
+                err.append(f"Value of rectangle element '{tag}' is not a number.")
                 ok = False
 
         for key, val in directions.items():
             if val is None:
-                err.append("Missing rectangle element '%s'." % key)
+                err.append(f"Missing rectangle element '{key}'.")
                 ok = False
 
         if ok:
             # Only check this if all values are successfully read
-            if not (-180 <= directions["west"] <= 180):
+            if not -180 <= directions["west"] <= 180:
                 err.append("Longitude West must be less/more than +/- 180 degrees.")
                 ok = False
 
-            if not (-180 <= directions["east"] <= 180):
+            if not -180 <= directions["east"] <= 180:
                 err.append("Longitude East must be less/more than +/- 180 degrees.")
                 ok = False
 
             # Note that if East < West, the dataset is by convention
             # crossing the date line
 
-            if not (-90.0 <= directions["south"] <= directions["north"] <= 90.0):
+            if not -90.0 <= directions["south"] <= directions["north"] <= 90.0:
                 err.append("Latitudes not in range -90 <= south <= north <= 90.")
                 ok = False
 
@@ -153,25 +144,25 @@ class CheckMMD():
         err = []
         try:
             url.encode("ascii")
-        except Exception:
+        except (UnicodeError, AttributeError):
             err.append("URL contains non-ASCII characters.")
             ok = False
 
         try:
             parsed = urlparse(url)
             if parsed.scheme not in ("http", "https", "ftp", "sftp"):
-                err.append("URL scheme '%s' not allowed." % parsed.scheme)
+                err.append(f"URL scheme '{parsed.scheme}' not allowed.")
                 ok = False
 
             if not (parsed.netloc and "." in parsed.netloc):
-                err.append("Domain '%s' is not valid." % parsed.netloc)
+                err.append(f"Domain '{parsed.netloc}' is not valid.")
                 ok = False
 
             if not (parsed.path or allow_no_path):
                 err.append("URL contains no path. At least '/' is required.")
                 ok = False
 
-        except Exception:
+        except (ValueError, AttributeError):
             err.append("URL cannot be parsed by urllib.")
             ok = False
 
@@ -202,7 +193,7 @@ class CheckMMD():
         if n_cf == 1:
             cf_list = [elem.text for elem in cf_elements[0]]
             if len(cf_list) > 1:
-                err.append("Only one CF name should be provided, got %d." % len(cf_list))
+                err.append(f"Only one CF name should be provided, got {len(cf_list)}.")
                 ok &= False
 
             # Check CF names even if more than one provided
@@ -210,9 +201,9 @@ class CheckMMD():
                 try:
                     cf_ok = self._cf_standard.check_standard_name(cf_name)
                     if not cf_ok:
-                        err.append("Keyword '%s' is not a CF standard name." % cf_name)
+                        err.append(f"Keyword '{cf_name}' is not a CF standard name.")
                         ok &= False
-                except Exception:
+                except (OSError, ValueError, KeyError):
                     err.append("Internal Error: CF standard name lookup failed.")
                     ok &= False
 
@@ -252,10 +243,7 @@ class CheckMMD():
             List of errors
         """
         vocabularies = {
-            "access_constraint":  self._access_constraing.check_concept_value,
-            "activity_type":      self._activity_type.check_concept_value,
-            "operational_status": self._operational_status.check_concept_value,
-            "use_constraint":     self._use_constraint.check_concept_value,
+            name: vocab.check_concept_value for name, vocab in self._vocabs.items()
         }
         ok = True
         err = []
@@ -273,12 +261,13 @@ class CheckMMD():
                     try:
                         v_ok = f_name(rep.text)
                         if not v_ok:
-                            err.append("Incorrect vocabulary '%s' for element '%s'." % (
-                                rep.text, element_name
-                            ))
+                            err.append(
+                                f"Incorrect vocabulary '{rep.text}' "
+                                f"for element '{element_name}'."
+                            )
                             ok &= False
-                    except Exception:
-                        err.append("Internal Error: '%s' vocabulary lookup failed." % element_name)
+                    except (OSError, ValueError, KeyError):
+                        err.append(f"Internal Error: '{element_name}' vocabulary lookup failed.")
                         ok &= False
 
         if num > 0:
@@ -339,14 +328,13 @@ class CheckMMD():
     def _log_result(self, check, ok, err):
         """Write the result of a check to the status variables."""
         if ok:
-            self._status_pass.append("Passed: %s" % check)
+            self._status_pass.append(f"Passed: {check}")
         else:
-            self._status_fail.append("Failed: %s" % check)
+            self._status_fail.append(f"Failed: {check}")
             for fail in err:
-                self._status_fail.append(" - %s" % fail)
+                self._status_fail.append(f" - {fail}")
 
         self._status_ok &= ok
 
-        return
 
 # END Class CheckMMD

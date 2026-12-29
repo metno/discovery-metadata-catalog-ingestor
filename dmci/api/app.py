@@ -19,6 +19,7 @@ limitations under the License.
 
 import logging
 import os
+import shutil
 import sys
 import uuid
 import shutil
@@ -26,10 +27,10 @@ import traceback
 
 from flask import Flask, request
 from lxml import etree
+from prometheus_client import Counter
 
 import dmci
 from dmci.api.worker import Worker
-from prometheus_client import Counter
 
 logger = logging.getLogger(__name__)
 
@@ -41,60 +42,58 @@ SOLR_DIST_FAIL = Counter("failed_solr_dist", "Number of failed solr_dist", ["pat
 
 
 class App(Flask):
+    """The DMCI Flask application with its API endpoints."""
 
     def __init__(self):
         super().__init__(__name__)
         self._conf = dmci.CONFIG
 
-        if self._conf.distributor_cache is None:
-            logger.error("Parameter distributor_cache in config is not set")
-            sys.exit(1)
+        self._check_required_config()
+        self._xsd_obj = self._load_xsd()
+        self._register_routes()
 
-        if self._conf.mmd_xsd_path is None:
-            logger.error("Parameter mmd_xsd_path in config is not set")
-            sys.exit(1)
+    def _check_required_config(self):
+        """Exit if any config parameter required by the app is missing."""
+        for name in ("distributor_cache", "mmd_xsd_path", "path_to_parent_list"):
+            if getattr(self._conf, name) is None:
+                logger.error("Parameter %s in config is not set", name)
+                sys.exit(1)
 
-        if self._conf.path_to_parent_list is None:
-            logger.error("Parameter path_to_parent_list in config is not set")
-            sys.exit(1)
-
-        # Create the XML Validator Object
+    def _load_xsd(self):
+        """Create the XML Validator Object, or exit if it cannot be parsed."""
         try:
-            self._xsd_obj = etree.XMLSchema(etree.parse(self._conf.mmd_xsd_path))
-        except Exception as e:
-            logger.critical(
-                "XML Schema could not be parsed: %s" % str(self._conf.mmd_xsd_path)
-            )
+            return etree.XMLSchema(etree.parse(self._conf.mmd_xsd_path))
+        except (etree.LxmlError, OSError) as e:
+            logger.critical("XML Schema could not be parsed: %s", self._conf.mmd_xsd_path)
             logger.critical(str(e))
             sys.exit(1)
 
-        # Set up api entry points
+    @staticmethod
+    def _count_failures(failed):
+        """Increment the metrics counters of the failed distributors."""
+        if not failed:
+            return
+        logger.info("failed %s", failed)
+        counters = {"file": FILE_DIST_FAIL, "pycsw": CSW_DIST_FAIL, "solr": SOLR_DIST_FAIL}
+        for name, counter in counters.items():
+            if name in failed:
+                counter.labels(path=request.path).inc()
+
+    def _register_routes(self):
+        """Set up the api entry points."""
+
         @self.route("/v1/create", methods=["POST"])
         @self.route("/v1/insert", methods=["POST"])
         def post_insert():
             msg, code, failed = self._insert_update_method_post("insert", request)
-            if failed:
-                logger.info(f"failed {failed}")
-                if "file" in failed:
-                    FILE_DIST_FAIL.labels(path=request.path).inc()
-                if "pycsw" in failed:
-                    CSW_DIST_FAIL.labels(path=request.path).inc()
-                if "solr" in failed:
-                    SOLR_DIST_FAIL.labels(path=request.path).inc()
-            return self._formatMsgReturn(msg), code
+            self._count_failures(failed)
+            return self._format_msg_return(msg), code
 
         @self.route("/v1/update", methods=["POST"])
         def post_update():
             msg, code, failed = self._insert_update_method_post("update", request)
-            logger.info(f"failed {failed}")
-            if failed:
-                if "file" in failed:
-                    FILE_DIST_FAIL.labels(path=request.path).inc()
-                if "pycsw" in failed:
-                    CSW_DIST_FAIL.labels(path=request.path).inc()
-                if "solr" in failed:
-                    SOLR_DIST_FAIL.labels(path=request.path).inc()
-            return self._formatMsgReturn(msg), code
+            self._count_failures(failed)
+            return self._format_msg_return(msg), code
 
         @self.route("/v1/delete/<metadata_id>", methods=["POST"])
         def post_delete(metadata_id=None):
@@ -114,50 +113,54 @@ class App(Flask):
                     md_uuid=md_uuid,
                     md_namespace=md_namespace,
                 )
-                err, failed = self._distributor_wrapper(worker)
+                err, _failed = self._distributor_wrapper(worker)
             else:
-                return self._formatMsgReturn(err), 400
+                return self._format_msg_return(err), 400
 
             if err:
-                return self._formatMsgReturn(err), 500
-            else:
-                return self._formatMsgReturn(OK_RETURN), 200
+                return self._format_msg_return(err), 500
+            return self._format_msg_return(OK_RETURN), 200
 
         @self.route("/v1/validate", methods=["POST"])
         def post_validate():
             """Process validate command."""
             msg, code = self._validate_method_post(request)
-            return self._formatMsgReturn(msg), code
-
-        return
+            return self._format_msg_return(msg), code
 
     ##
     #  Internal Functions
     ##
 
-    def _formatMsgReturn(self, msg):
+    def _format_msg_return(self, msg):
         """Formats the return message depending on its type and ensures
         that it has proper line breaks for usage with curl.
         """
-        fmtMsg = ""
+        fmt_msg = ""
         if isinstance(msg, list):
-            fmtMsg = "\n".join(msg)
+            fmt_msg = "\n".join(msg)
         else:
-            fmtMsg = str(msg)
-        return fmtMsg.rstrip() + "\n"
+            fmt_msg = str(msg)
+        return fmt_msg.rstrip() + "\n"
 
-    def _insert_update_method_post(self, cmd, request):
-        """Process insert or update command requests."""
-        if request.content_length is None:
+    def _request_size_error(self, req):
+        """Return a response tuple if the request has no data or is too large."""
+        if req.content_length is None:
             return "There is no data sent to the api", 202, None
-        if request.content_length > self._conf.max_permitted_size:
+        if req.content_length > self._conf.max_permitted_size:
             return (
                 f"The file is larger than maximum size: {self._conf.max_permitted_size}",
                 413,
                 None,
             )
+        return None
 
-        data = request.get_data()
+    def _insert_update_method_post(self, cmd, req):
+        """Process insert or update command requests."""
+        size_error = self._request_size_error(req)
+        if size_error is not None:
+            return size_error
+
+        data = req.get_data()
 
         # Cache the job file
         file_uuid = uuid.uuid4()
@@ -196,7 +199,7 @@ class App(Flask):
 
         # Check if the data from the request was modified in worker.validate().
         # If so we will need to write the modified data to disk.
-        if not data == data_:
+        if data != data_:
             msg, code = self._persist_file(data_, full_path)
             if code != 200:
                 self._handle_persist_file(False, full_path, reject_path, msg)
@@ -209,19 +212,18 @@ class App(Flask):
             msg = "\n".join(err)
             self._handle_persist_file(False, full_path, reject_path, msg)
             return msg, 500, failed
-        else:
-            self._handle_persist_file(True, full_path)
-            return OK_RETURN, 200, None
+        self._handle_persist_file(True, full_path)
+        return OK_RETURN, 200, None
 
-    def _validate_method_post(self, request):
+    def _validate_method_post(self, req):
         """Only run the validator for submitted file."""
-        if request.content_length > self._conf.max_permitted_size:
+        if req.content_length > self._conf.max_permitted_size:
             return (
                 f"The file is larger than maximum size: {self._conf.max_permitted_size}",
                 413,
             )
 
-        data = request.get_data()
+        data = req.get_data()
 
         # Cache the job file
         file_uuid = uuid.uuid4()
@@ -251,8 +253,7 @@ class App(Flask):
             return f"Unexpected error while validating the file: {error}", 500
         if valid:
             return OK_RETURN, 200
-        else:
-            return msg, 400
+        return msg, 400
 
     def _distributor_wrapper(self, worker):
         """Run the distributors and handle and parse the results and
@@ -261,12 +262,12 @@ class App(Flask):
         err = []
         status, valid, _, failed, skipped, failed_msg = worker.distribute()
         if not status:
-            err.append("The following distributors failed: %s" % ", ".join(failed))
+            err.append("The following distributors failed: " + ", ".join(failed))
             for name, reason in zip(failed, failed_msg):
-                err.append(" - %s: %s" % (name, reason))
+                err.append(f" - {name}: {reason}")
 
         if not valid:
-            err.append("The following jobs were skipped: %s" % ", ".join(skipped))
+            err.append("The following jobs were skipped: " + ", ".join(skipped))
 
         return err, failed
 
@@ -309,13 +310,11 @@ class App(Flask):
             if env_string != env:
                 return None, None, f"Dataset metadata_id namespace is wrong: {env}"
 
-        """
-        We could also check the namespace if self._conf.env_string is
-        None but then we need to assume that the namespace is composed
-        of two strings with a punctuation mark between them, like
-        "no.met". This is not necessarily the case, so we should
-        probably not test it...
-        """
+        # We could also check the namespace if self._conf.env_string is
+        # None but then we need to assume that the namespace is composed
+        # of two strings with a punctuation mark between them, like
+        # "no.met". This is not necessarily the case, so we should
+        # probably not test it...
 
         return md_namespace, md_uuid, err
 
@@ -329,7 +328,7 @@ class App(Flask):
         if status:
             try:
                 os.unlink(full_path)
-            except Exception as e:
+            except (OSError, TypeError) as e:
                 logger.error("Failed to unlink processed file: %s", full_path)
                 logger.error(str(e))
                 return False
@@ -341,8 +340,9 @@ class App(Flask):
             # If source and destination are same
             except shutil.SameFileError as e:
                 logger.error(
-                    "Source and destination represents the same file. %s -> %s"
-                    % (full_path, reject_path)
+                    "Source and destination represents the same file. %s -> %s",
+                    full_path,
+                    reject_path,
                 )
                 logger.error(str(e))
                 return False
@@ -375,7 +375,7 @@ class App(Flask):
             try:
                 with open(reason_path, mode="w", encoding="utf-8") as ofile:
                     ofile.write(reject_reason)
-            except Exception as e:
+            except (OSError, TypeError) as e:
                 logger.error("Failed to write rejected reason to file: %s", reason_path)
                 logger.error(str(e))
                 return False
@@ -405,7 +405,7 @@ class App(Flask):
             with open(full_path, "wb") as queuefile:
                 queuefile.write(data)
 
-        except Exception as e:
+        except (OSError, TypeError) as e:
             logger.error(str(e))
             return "Cannot write xml data to cache file", 507
 

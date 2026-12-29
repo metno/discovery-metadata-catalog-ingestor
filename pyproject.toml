@@ -2,3 +2,6 @@
 [build-system]
 requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
+
+[tool.pylint.main]
+extension-pkg-allow-list = ["lxml"]

@@ -17,46 +17,38 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import os
-import uuid
-import shutil
 import logging
+import os
+import shutil
+import uuid
 
-from dmci.distributors.distributor import Distributor, DistCmd
+from dmci.distributors.distributor import DistCmd, Distributor
 
 logger = logging.getLogger(__name__)
 
 
-def get_folder_names(fileUUID):
-    lvlA = "arch_%s" % fileUUID.hex[7]
-    lvlB = "arch_%s" % fileUUID.hex[6]
-    lvlC = "arch_%s" % fileUUID.hex[5]
+def get_folder_names(file_uuid):
+    """Return the three archive folder names derived from a UUID."""
+    lvl_a = f"arch_{file_uuid.hex[7]}"
+    lvl_b = f"arch_{file_uuid.hex[6]}"
+    lvl_c = f"arch_{file_uuid.hex[5]}"
 
-    return lvlA, lvlB, lvlC
+    return lvl_a, lvl_b, lvl_c
 
 
 class FileDist(Distributor):
+    """Distributor that archives and deletes MMD files on disk."""
 
-    def __init__(self, cmd, xml_file=None, metadata_UUID=None, **kwargs):
-        super().__init__(cmd, xml_file, metadata_UUID, **kwargs)
+    def __init__(self, cmd, xml_file=None, metadata_uuid=None, **kwargs):
+        super().__init__(cmd, xml_file, metadata_uuid, **kwargs)
 
-        return
-
-    def run(self):
-        """Wrapper for the various jobs, depending on command."""
-        status = False
-        msg = "No job was run"
-        if not self.is_valid():
-            return False, "The run job is invalid"
-
-        if self._cmd == DistCmd.INSERT:
-            status, msg = self._add_to_archive()
-        elif self._cmd == DistCmd.UPDATE:
-            status, msg = self._add_to_archive()
-        elif self._cmd == DistCmd.DELETE:
-            status, msg = self._delete_from_archive()
-
-        return status, msg
+    def _command_handlers(self):
+        """Map each command to the function that handles it."""
+        return {
+            DistCmd.INSERT: self._add_to_archive,
+            DistCmd.UPDATE: self._add_to_archive,
+            DistCmd.DELETE: self._delete_from_archive,
+        }
 
     ##
     #  Internal Functions
@@ -64,8 +56,8 @@ class FileDist(Distributor):
 
     def _add_to_archive(self):
         """Add the xml file to the archive."""
-        jobsDir = self._conf.file_archive_path
-        if jobsDir is None:
+        jobs_dir = self._conf.file_archive_path
+        if jobs_dir is None:
             logger.error("No 'file_archive_path' set")
             return False, "Internal error"
 
@@ -73,80 +65,101 @@ class FileDist(Distributor):
             logger.error("No worker object sent to file_dist")
             return False, "Internal error"
 
-        fileUUID = self._worker._file_metadata_id
-        if not isinstance(fileUUID, uuid.UUID):
+        file_uuid = self._worker.file_metadata_id
+        if not isinstance(file_uuid, uuid.UUID):
             msg = "No valid metadata_identifier provided, cannot archive file"
             logger.error(msg)
             return False, msg
 
-        fileName, archPath = self._make_full_path(fileUUID)
-        archFile = os.path.join(archPath, fileName)
+        file_name, arch_path = self._make_full_path(file_uuid)
+        arch_file = os.path.join(arch_path, file_name)
 
-        if os.path.isfile(archFile):
-            if self._cmd == DistCmd.UPDATE:
-                status = "replaced"
-            else:  # INSERT
-                logger.error("File already exists: %s", archFile)
-                return False, "File already exists: %s" % fileName
-        else:
-            if self._cmd == DistCmd.INSERT:
-                status = "added"
-            else:  # UPDATE
-                logger.error("Cannot update non-existing file: %s", archFile)
-                return False, "Cannot update non-existing file: %s" % fileName
+        status, error = self._archive_action(arch_file, file_name)
+        if error is not None:
+            return False, error
+        error = self._copy_to_archive(arch_path, arch_file, file_name)
+        if error is not None:
+            return False, error
 
-        try:
-            os.makedirs(archPath, exist_ok=True)
-            logger.info("Created folder: %s", archPath)
-        except Exception as e:
-            logger.error("Could not make folder(s): %s", archPath)
-            logger.error(str(e))
-            return False, "Failed to archive file: %s" % fileName
-
-        try:
-            shutil.copy2(self._xml_file, archFile)
-        except Exception as e:
-            logger.error("Failed to archive file src: %s", self._xml_file)
-            logger.error("Failed to archive file dst: %s", archFile)
-            logger.error(str(e))
-            return False, "Failed to archive file: %s" % fileName
-
-        msg = "%s file: %s" % (status.title(), fileName)
+        msg = f"{status.title()} file: {file_name}"
         logger.info(msg)
 
         return True, msg
 
+    def _archive_action(self, arch_file, file_name):
+        """Determine whether the file is added or replaced.
+
+        Returns
+        -------
+        tuple of (str or None, str or None)
+            The action ("added" or "replaced") and an error message,
+            of which exactly one is None.
+        """
+        exists = os.path.isfile(arch_file)
+        if exists and self._cmd == DistCmd.INSERT:
+            logger.error("File already exists: %s", arch_file)
+            return None, f"File already exists: {file_name}"
+        if not exists and self._cmd == DistCmd.UPDATE:
+            logger.error("Cannot update non-existing file: %s", arch_file)
+            return None, f"Cannot update non-existing file: {file_name}"
+        return ("replaced" if exists else "added"), None
+
+    def _copy_to_archive(self, arch_path, arch_file, file_name):
+        """Create the archive folders and copy the file.
+
+        Returns
+        -------
+        str or None
+            An error message if archiving failed, otherwise None.
+        """
+        try:
+            os.makedirs(arch_path, exist_ok=True)
+            logger.info("Created folder: %s", arch_path)
+        except OSError as e:
+            logger.error("Could not make folder(s): %s", arch_path)
+            logger.error(str(e))
+            return f"Failed to archive file: {file_name}"
+
+        try:
+            shutil.copy2(self._xml_file, arch_file)
+        except OSError as e:
+            logger.error("Failed to archive file src: %s", self._xml_file)
+            logger.error("Failed to archive file dst: %s", arch_file)
+            logger.error(str(e))
+            return f"Failed to archive file: {file_name}"
+        return None
+
     def _delete_from_archive(self):
         """Delete a file from the archive."""
-        fileUUID = self._metadata_UUID
-        if not isinstance(fileUUID, uuid.UUID):
+        file_uuid = self._metadata_uuid
+        if not isinstance(file_uuid, uuid.UUID):
             msg = "No valid metadata_identifier provided, cannot delete file"
             logger.error(msg)
             return False, msg
 
-        fileName, archPath = self._make_full_path(fileUUID)
-        archFile = os.path.join(archPath, fileName)
+        file_name, arch_path = self._make_full_path(file_uuid)
+        arch_file = os.path.join(arch_path, file_name)
 
-        if os.path.isfile(archFile):
+        if os.path.isfile(arch_file):
             try:
-                os.unlink(archFile)
-            except Exception as e:
-                logger.error("Failed to delete file: %s", archFile)
+                os.unlink(arch_file)
+            except OSError as e:
+                logger.error("Failed to delete file: %s", arch_file)
                 logger.error(str(e))
-                return False, "Failed to delete file: %s" % fileName
+                return False, f"Failed to delete file: {file_name}"
         else:
-            logger.error("File not found: %s", archFile)
-            return False, "File not found: %s" % fileName
+            logger.error("File not found: %s", arch_file)
+            return False, f"File not found: {file_name}"
 
-        return True, "Deleted file: %s" % fileName
+        return True, f"Deleted file: {file_name}"
 
-    def _make_full_path(self, fileUUID):
+    def _make_full_path(self, file_uuid):
         """Make the file name and path for a file with a given uuid."""
-        lvlA, lvlB, lvlC = get_folder_names(fileUUID)
+        lvl_a, lvl_b, lvl_c = get_folder_names(file_uuid)
 
-        fileName = str(fileUUID) + ".xml"
-        archPath = os.path.join(self._conf.file_archive_path, lvlA, lvlB, lvlC)
+        file_name = str(file_uuid) + ".xml"
+        arch_path = os.path.join(self._conf.file_archive_path, lvl_a, lvl_b, lvl_c)
 
-        return fileName, archPath
+        return file_name, arch_path
 
 # END Class FileDist
