@@ -53,14 +53,16 @@
   (no extra mounts), and `/v1/validate` with `mmd_strict.xsd` gave
   the same three results.
 - Latest `./run_checks.sh`: PASS py_compile, codespell, ruff, flake8,
-  mypy, complexipy, mmd_fetch, pytest (73 passed, 1 skipped: the
+  mypy, complexipy, mmd_fetch, pytest (74 passed, 1 skipped: the
   integration test), shellcheck. FAIL pylint: `dmci/config.py:33`
   R0902 (accepted; `Config` now has 20 attributes).
 
 **Next steps**
 1. Push `mmd_v4` and open the PR against `main` (user runs the
-   commands; the PR contains `375fcf8`, `3846228` and the MMD v4
-   commit).
+   commands). The PR contains `375fcf8`, `3846228`, `d143d14` and a
+   test commit for the conversion-error path. Line coverage of `dmci`:
+   1090 of 1091 statements; only `dmci/api/worker.py:163`
+   (pre-existing) is not covered.
 2. #205 "check it works in development": deploy the image to the
    development environment and ingest a v4 and a v3 record; check
    that both get a landing page.

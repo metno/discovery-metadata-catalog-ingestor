@@ -23,6 +23,7 @@ import uuid
 
 import flask
 import pytest
+from lxml import etree
 from prometheus_client import REGISTRY
 from tools import (
     causeOSError,
@@ -460,6 +461,30 @@ def testApiApp_ValidateMmdV3(mmdClient, filesDir, caplog):
 
 
 # END Test testApiApp_ValidateMmdV3
+
+
+@pytest.mark.api
+def testApiApp_ValidateMmdV3_ConversionError(mmdClient, filesDir):
+    """Test that a record is rejected with its own schema errors when
+    the MMD v3 to v4 conversion fails.
+    """
+    mmdClient.application._mmd_v3_to_v4 = etree.XSLT(etree.XML(
+        '<xsl:stylesheet version="1.0" '
+        'xmlns:xsl="http://www.w3.org/1999/XSL/Transform">'
+        '<xsl:template match="/">'
+        '<xsl:message terminate="yes">conversion failed</xsl:message>'
+        "</xsl:template>"
+        "</xsl:stylesheet>"
+    ))
+    response = mmdClient.post(
+        "/v1/validate", data=readApiFile(filesDir, "passing_mmdv3.xml")
+    )
+    assert response.status_code == 400
+    assert b"fax" in response.data
+    assert MMD_V3_WARNING.encode() not in response.data
+
+
+# END Test testApiApp_ValidateMmdV3_ConversionError
 
 
 @pytest.mark.api
