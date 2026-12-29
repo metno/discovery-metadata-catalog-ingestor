@@ -121,3 +121,20 @@ complex functions; investigate v4 behaviour later.
 **Prompt:** Finalize and commit; provide the commands to create the PR.
 **Actions:** Ran `./run_checks.sh`, committed the MMD v4.0 work on `mmd_v4`, wrote the PR body from the repository template.
 **Outcome:** Committed (not pushed); push and `gh pr create` commands handed to the user.
+
+## 2026-12-29 — New config key in s-enda
+**Prompt:** Check `~/dev/s-enda`; the new config variable probably needs adding there.
+**Actions:**
+- Added `mmd_v3_to_v4_xsl_path` to the three s-enda DMCI configs (uncommitted, user approved); catalog-rebuilder configs left unchanged.
+- Found: one shared `container-dmci` tag (`v0.2.21`); catalog-rebuilder pins `dmci@v0.2.21` and uses renamed APIs; `missing_parent_fail: False` in all environments.
+**Outcome:** s-enda ready for the image bump; deployment steps recorded in `INVESTIGATION.md`.
+
+## 2026-12-29 — s-enda change on an issue branch
+**Prompt:** The s-enda change must be made in an issue branch.
+**Actions:** Created `dmci-mmd-v3-to-v4-xsl-path` from `dev` in `~/dev/s-enda` and committed the three config edits (`964bb2cf`).
+**Outcome:** Not pushed; push and merge request commands handed to the user.
+
+## 2026-12-29 — Finalize
+**Prompt:** Finalize.
+**Actions:** Ran `./run_checks.sh`; committed the INVESTIGATION.md and DISCUSSIONS_LOG.md updates on `mmd_v4`.
+**Outcome:** `mmd_v4` and the s-enda branch are ready to push; nothing left uncommitted.

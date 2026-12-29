@@ -59,15 +59,37 @@
 
 **Next steps**
 1. Push `mmd_v4` and open the PR against `main` (user runs the
-   commands). The PR contains `375fcf8`, `3846228`, `d143d14` and a
-   test commit for the conversion-error path. Line coverage of `dmci`:
+   commands). The PR contains `375fcf8`, `3846228`, `d143d14`, a
+   test commit for the conversion-error path (`982a91c`) and a notes
+   commit (deployment steps). Line coverage of `dmci`:
    1090 of 1091 statements; only `dmci/api/worker.py:163`
    (pre-existing) is not covered.
-2. #205 "check it works in development": deploy the image to the
-   development environment and ingest a v4 and a v3 record; check
-   that both get a landing page.
+2. Deployment (`~/dev/s-enda`, gitlab.met.no/tjenester/s-enda):
+   - Committed `964bb2cf` on branch `dmci-mmd-v3-to-v4-xsl-path`
+     (from `dev` `f75e085f`, not pushed): `mmd_v3_to_v4_xsl_path`
+     added to the DMCI configs (`base/`, `environment/dev/`,
+     `environment/staging/` `config-dmci/config.yaml`; production
+     uses `base/`). Safe before the image bump: `v0.2.21` ignores
+     unknown keys. Merge into `dev` before bumping the DMCI tag.
+   - All environments take `container-dmci` from
+     `base/kustomization.yaml` (`v0.2.21`). For #205 "check it works
+     in development", add a dev-only `images:` override in
+     `environment/dev/kustomization.yaml`, ingest a v4 and a v3
+     record and check both get a landing page; then bump the base tag.
+   - Check which schema the Solr image `container-solr-jts:b5c71701`
+     installs (not a `metsis-solr-configset` commit); the new DMCI is
+     tested only with configset `v4.0.0`.
+3. catalog-rebuilder (`v2.1.3`, pins `dmci@v0.2.21`, MMD v3.5.2): when
+   it moves to the new DMCI it needs the key in its three configs,
+   MMD v4.0 with `thesauri/` in its image, and code changes for the
+   renames (`readConfig`/`configFile` -> `read_config`/`config_file`).
+   It shares the Solr core with DMCI.
 
 **Open questions**
+- All s-enda DMCI configs set `missing_parent_fail: False`, so a
+  missing parent does not block a child there (a failed lookup or
+  parent update still does). Should deployments block, as decided for
+  the DMCI default?
 - `CheckMMD.check_cf` (user: leave unchanged for now). It looks for
   the legacy name, so it never checks `CFSTDN` keywords. Switching only
   the name would reject the official MMD v4.0 example: it treats
