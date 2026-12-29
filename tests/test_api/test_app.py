@@ -17,6 +17,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import logging
 import os
 import uuid
 
@@ -33,13 +34,14 @@ from tools import (
 )
 
 from dmci.api import App
+from dmci.api.app import MMD_V3_WARNING
 
 MOCK_XML = b"<xml />"
 MOCK_XML_MOD = b"<xml mod />"
 
 
 @pytest.fixture(scope="function")
-def client(tmpDir, tmpConf, mockXsd, monkeypatch):
+def client(tmpDir, tmpConf, mockXsd, mockXslt, monkeypatch):
     """Create an instance of the API."""
     workDir = os.path.join(tmpDir, "api")
     rejectDir = os.path.join(tmpDir, "api", "rejected")
@@ -50,6 +52,7 @@ def client(tmpDir, tmpConf, mockXsd, monkeypatch):
     tmpConf.distributor_cache = workDir
     tmpConf.rejected_jobs_path = rejectDir
     tmpConf.mmd_xsd_path = mockXsd
+    tmpConf.mmd_v3_to_v4_xsl_path = mockXslt
     tmpConf.path_to_parent_list = mockXsd
 
     app = App()
@@ -60,9 +63,10 @@ def client(tmpDir, tmpConf, mockXsd, monkeypatch):
 
 
 @pytest.mark.api
-def testApiApp_Init(tmpConf, tmpDir, monkeypatch):
-    """Test if app fails if distributor_cache and mmd_xsd_path are not
-    given in the config.
+def testApiApp_Init(tmpConf, tmpDir, mockXsd, mockXslt, monkeypatch):
+    """Test if app fails if distributor_cache, mmd_xsd_path or
+    mmd_v3_to_v4_xsl_path are not given in the config, or if the
+    schema or the converter cannot be parsed.
     """
     monkeypatch.setattr("dmci.CONFIG", tmpConf)
 
@@ -87,6 +91,24 @@ def testApiApp_Init(tmpConf, tmpDir, monkeypatch):
     tmpConf.mmd_xsd_path = failXsd
     with pytest.raises(SystemExit) as sysExit:
         App()
+
+    # Check missing and invalid MMD v3 to v4 converter
+    tmpConf.mmd_xsd_path = mockXsd
+    tmpConf.path_to_parent_list = mockXsd
+    tmpConf.mmd_v3_to_v4_xsl_path = None
+    with pytest.raises(SystemExit) as sysExit:
+        App()
+    assert sysExit.value.code == 1
+
+    failXslt = os.path.join(tmpDir, "app_invalid.xsl")
+    writeFile(failXslt, "<notxslt />")
+    tmpConf.mmd_v3_to_v4_xsl_path = failXslt
+    with pytest.raises(SystemExit) as sysExit:
+        App()
+    assert sysExit.value.code == 1
+
+    tmpConf.mmd_v3_to_v4_xsl_path = mockXslt
+    assert isinstance(App(), App)
 
 
 # END Test testApiApp_Init
@@ -116,7 +138,7 @@ class MockException:
 
 
 @pytest.mark.api
-def testApiApp_EndPoints_Exception(tmpDir, tmpConf, mockXsd, monkeypatch):
+def testApiApp_EndPoints_Exception(tmpDir, tmpConf, mockXsd, mockXslt, monkeypatch):
     """Test requests to endpoints Exception."""
     workDir = os.path.join(tmpDir, "api")
     rejectDir = os.path.join(tmpDir, "api", "rejected")
@@ -129,6 +151,7 @@ def testApiApp_EndPoints_Exception(tmpDir, tmpConf, mockXsd, monkeypatch):
     tmpConf.distributor_cache = workDir
     tmpConf.rejected_jobs_path = rejectDir
     tmpConf.mmd_xsd_path = mockXsd
+    tmpConf.mmd_v3_to_v4_xsl_path = mockXslt
     tmpConf.path_to_parent_list = mockXsd
     monkeypatch.setattr("lxml.etree.XMLSchema", MockException)
     with pytest.raises(SystemExit):
@@ -371,6 +394,109 @@ def testApiApp_ValidateRequests(client, monkeypatch):
 
 
 # END Test testApiApp_ValidateRequests
+
+
+@pytest.fixture(scope="function")
+def mmdClient(fncDir, filesDir, tmpConf, monkeypatch):
+    """Create an instance of the API with the MMD v4 schema and the
+    MMD v3 to v4 converter fetched by tests/fetch_mmd.sh.
+    """
+    rejectDir = os.path.join(fncDir, "rejected")
+    os.mkdir(rejectDir)
+
+    monkeypatch.setattr("dmci.CONFIG", tmpConf)
+    monkeypatch.setattr("dmci.api.worker.CONFIG", tmpConf)
+    tmpConf.distributor_cache = fncDir
+    tmpConf.rejected_jobs_path = rejectDir
+    tmpConf.mmd_xsd_path = os.path.join(filesDir, "mmd", "xsd", "mmd.xsd")
+    tmpConf.mmd_v3_to_v4_xsl_path = os.path.join(
+        filesDir, "mmd", "xslt", "mmdv3-to-mmdv4.xsl"
+    )
+    tmpConf.path_to_parent_list = os.path.join(filesDir, "mmd", "parent-uuid-list.xml")
+
+    with App().test_client() as client:
+        yield client
+
+
+def readApiFile(filesDir, name):
+    """Read a file from the api test files folder as bytes."""
+    return bytes(readFile(os.path.join(filesDir, "api", name)), "utf-8")
+
+
+@pytest.mark.api
+def testApiApp_ValidateMmdV3(mmdClient, filesDir, caplog):
+    """Test that the validate request converts a record from MMD v3 to
+    MMD v4 only when it is not valid MMD v4, and warns about it.
+    """
+    # Valid MMD v4 is accepted as is, without a warning
+    response = mmdClient.post("/v1/validate", data=readApiFile(filesDir, "passing.xml"))
+    assert response.status_code == 200
+    assert response.data == b"Everything is OK\n"
+
+    # Valid MMD v3 with mmd:fax is converted, and accepted with a
+    # warning
+    with caplog.at_level(logging.WARNING, logger="dmci.api.app"):
+        response = mmdClient.post(
+            "/v1/validate", data=readApiFile(filesDir, "passing_mmdv3.xml")
+        )
+    assert response.status_code == 200
+    assert response.data == f"Everything is OK\n{MMD_V3_WARNING}\n".encode()
+    assert (
+        "Converted MMD v3 record test.no:a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b to MMD v4"
+        in caplog.text
+    )
+
+    # Legacy keyword vocabulary names are not converted, so the record
+    # is rejected with the errors of the original record
+    response = mmdClient.post("/v1/validate", data=readApiFile(filesDir, "failing.xml"))
+    assert response.status_code == 400
+    assert b"Norwegian thematic categories" in response.data
+    assert MMD_V3_WARNING.encode() not in response.data
+
+    # Data that is not XML is rejected with the parser error
+    response = mmdClient.post("/v1/validate", data=b"not xml")
+    assert response.status_code == 400
+    assert MMD_V3_WARNING.encode() not in response.data
+
+
+# END Test testApiApp_ValidateMmdV3
+
+
+@pytest.mark.api
+def testApiApp_InsertMmdV3(mmdClient, fncDir, filesDir, monkeypatch):
+    """Test that the distributors get the converted MMD v4 record, and
+    that a rejected record is kept as it was sent.
+    """
+    jobFiles = []
+
+    def captureJob(self, worker):
+        names = [name for name in os.listdir(fncDir) if name.endswith(".xml")]
+        assert len(names) == 1
+        jobFiles.append(readFile(os.path.join(fncDir, names[0])))
+        return [], []
+
+    monkeypatch.setattr("dmci.api.app.App._distributor_wrapper", captureJob)
+
+    response = mmdClient.post("/v1/insert", data=readApiFile(filesDir, "passing_mmdv3.xml"))
+    assert response.status_code == 200
+    assert response.data == f"Everything is OK\n{MMD_V3_WARNING}\n".encode()
+    assert len(jobFiles) == 1
+    assert "<mmd:fax>" not in jobFiles[0]
+    assert "Changed version of metadata standard to MMD v4" in jobFiles[0]
+    assert "<mmd:type>Dataset landing page</mmd:type>" in jobFiles[0]
+
+    failing = readApiFile(filesDir, "failing.xml")
+    response = mmdClient.post("/v1/insert", data=failing)
+    assert response.status_code == 400
+    assert len(jobFiles) == 1
+    rejectDir = os.path.join(fncDir, "rejected")
+    rejected = [name for name in os.listdir(rejectDir) if name.endswith(".xml")]
+    assert len(rejected) == 1
+    with open(os.path.join(rejectDir, rejected[0]), "rb") as rejectedFile:
+        assert rejectedFile.read() == failing
+
+
+# END Test testApiApp_InsertMmdV3
 
 
 @pytest.mark.api

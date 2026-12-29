@@ -93,3 +93,31 @@ complex functions; investigate v4 behaviour later.
 **Prompt:** Check that the work aligns with issue #205 (update container to latest MMD).
 **Actions:** Compared the four tasks with the repository; validated fixtures against the MMD v4.0 XSD.
 **Outcome:** Not closed yet: Dockerfile still pins v3.5.2; v4.0 bump needs fixture, CheckMMD and doc updates.
+
+## 2026-12-29 — Commit and MMD v3-to-v4 conversion
+**Prompt:** Commit the solrindexer work; is `mmdv3-to-mmdv4.xsl` available? If so, convert v3 on ingest with a warning.
+**Actions:**
+- Committed `3846228` on `mmd_v4` after `./run_checks.sh` (only the accepted pylint R0902 failed).
+- Tested the stylesheet from MMD v4.0 on the fixtures and on a v3.5.2-conformant record.
+**Outcome:** Available and usable; v3 detection, legacy names and warning format need user decisions.
+
+## 2026-12-29 — MMD v4.0 with v3 conversion (#205)
+**Prompt:** Approved plan: MMD v4.0 in the container, convert v3 records that fail the v4 schema, reject legacy vocabulary names, warn in the OK response.
+**Actions:**
+- Bumped MMD to v4.0, added `mmd_v3_to_v4_xsl_path`, converted records in `App`, fixed `container/config.yaml`, updated fixtures, tests and docs.
+- `check_cf` change dropped (user chose option C): switching to `CFSTDN` would reject the official MMD v4.0 example.
+- Verified with `run_dummy.sh`, the Solr integration test and a Podman-built container.
+**Outcome:** Uncommitted on `mmd_v4`; only the accepted pylint R0902 fails. The default container config still needs `/rejected`.
+
+## 2026-12-29 — /rejected folder and landing page
+**Prompt:** Create `/rejected` in the image; we need the landing page — do v4 records not end with `</mmd:mmd>`?
+**Actions:**
+- Added `VOLUME /rejected`; the default container config now starts.
+- Showed the landing page was only added for records containing `"\n</mmd:mmd>\n"` (py-mmd-tools output has no final newline); rewrote it with lxml (option A) and added regression tests.
+- Fixed the `/var/solr` volume leak in `run_solr_local.sh`.
+**Outcome:** Uncommitted on `mmd_v4`; only the accepted pylint R0902 fails. Ready for commit and PR on approval.
+
+## 2026-12-29 — Commit and PR for MMD v4.0
+**Prompt:** Finalize and commit; provide the commands to create the PR.
+**Actions:** Ran `./run_checks.sh`, committed the MMD v4.0 work on `mmd_v4`, wrote the PR body from the repository template.
+**Outcome:** Committed (not pushed); push and `gh pr create` commands handed to the user.

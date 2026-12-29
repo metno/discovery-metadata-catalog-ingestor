@@ -1,7 +1,7 @@
 # Make us able to change version and repo when building
 ARG GUNICORN_VERSION="~=20.1"
 ARG MMD_REPO=https://github.com/metno/mmd
-ARG MMD_VERSION=v3.5.2
+ARG MMD_VERSION=v4.0
 
 # A transistent build container where we don't care about how many layers we add
 # ordering of operations matter as cache can be utilized for known good steps
@@ -33,12 +33,14 @@ RUN pip-sync
 RUN python3 -m build
 RUN cp -av ./dist /dst/
 
-# Download MMD and use local copy of schema (see sed command below)
+# Download MMD and use local copy of schema (see sed command below).
+# xslt/mmdv3-to-mmdv4.xsl reads ../thesauri/mmd-vocabulary.xml.
 RUN git config --global advice.detachedHead false
 RUN git clone --depth 1 --branch ${MMD_VERSION} ${MMD_REPO} /tmp/mmd && \
-    mkdir -p $DST/usr/share/mmd/xslt $DST/usr/share/mmd/xsd && \
+    mkdir -p $DST/usr/share/mmd/xslt $DST/usr/share/mmd/xsd $DST/usr/share/mmd/thesauri && \
     cp -a /tmp/mmd/xslt/* $DST/usr/share/mmd/xslt && \
     cp -a /tmp/mmd/xsd/* $DST/usr/share/mmd/xsd && \
+    cp -a /tmp/mmd/thesauri/* $DST/usr/share/mmd/thesauri && \
     sed -Ei 's#http\://www.w3.org/2001/(xml.xsd)#\1#g' $DST/usr/share/mmd/xsd/*.xsd && \
     rm -rf /tmp/mmd
 
@@ -97,6 +99,9 @@ VOLUME /workdir
 
 # Override archive directory, expected to have persistent storage
 VOLUME /archive
+
+# Rejected jobs and reasons, kept for manual inspection
+VOLUME /rejected
 
 # Catch interrupts and send to all sub-processes
 ENTRYPOINT ["dumb-init", "--"]

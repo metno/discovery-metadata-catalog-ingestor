@@ -5,6 +5,77 @@ If the `dmci` environment does not exist, create it with
 After changing dependency pins, run `python -m pip install .` in that environment.
 Run `./run_checks.sh` from the repository root.
 
+## MMD version
+
+DMCI uses the MMD release set by `ARG MMD_VERSION` in the `Dockerfile`
+(currently `v4.0`). The container installs its `xsd/`, `xslt/` and
+`thesauri/` folders under `/usr/share/mmd`. `tests/fetch_mmd.sh` installs
+the same layout in `tests/files/mmd` for the tests and `run_dummy.sh`.
+The layout matters: `xslt/mmdv3-to-mmdv4.xsl` reads
+`../thesauri/mmd-vocabulary.xml`.
+
+## MMD v3 records
+
+MMD records carry no version number. Insert, update and validate
+requests therefore handle a record as follows:
+
+1. If the configured schema (`dmci.mmd_xsd_path`) accepts the record, it
+   is processed unchanged.
+2. Otherwise DMCI converts it with `dmci.mmd_v3_to_v4_xsl_path` (MMD's
+   `xslt/mmdv3-to-mmdv4.xsl`). If the schema accepts the result, DMCI
+   processes and distributes the converted record. The response is
+   `Everything is OK` followed by a warning line, and the log has a
+   warning with the metadata identifier.
+3. Otherwise DMCI rejects the original record with its own schema
+   errors. The rejected copy in `rejected_jobs_path` is the record as
+   sent.
+
+The converter is not applied to valid MMD v4 records because it is not
+idempotent: every run adds a `last_metadata_update` entry ("Changed
+version of metadata standard to MMD v4"). It drops elements that it does
+not map, for example `mmd:fax`. It does not rename the legacy keyword
+vocabularies (`GCMD`, `Norwegian thematic categories`, `Climate and
+Forecast Standard Names`), so records using them are rejected. The
+MMD v3.5.2 `mmd_strict.xsd` that production uses already rejected them.
+
+`CheckMMD.check_cf` still looks for the legacy CF vocabulary name, so it
+does not check `CFSTDN` keywords. See the open question in
+`INVESTIGATION.md`.
+
+## Dataset landing page
+
+After validation, DMCI sets the record's landing page to
+`{catalog_url}/dataset/{uuid}` in the `related_information` block of type
+`Dataset landing page`. An existing block is rebuilt with an empty
+description; otherwise a block is appended, using the record's namespace
+prefix and indentation. The record is parsed and re-serialized with lxml,
+so the archived and distributed bytes can differ in form from the request
+but not in content. For example, `<x></x>` becomes `<x/>`, and the output
+is UTF-8 with an XML declaration.
+
+## Updating MMD
+
+1. Tag the release in `metno/mmd`.
+2. Set `ARG MMD_VERSION` in the `Dockerfile` to the tag. The tests and
+   `run_dummy.sh` read the same value through `tests/fetch_mmd.sh`.
+3. Run `./run_checks.sh`. Update fixtures in `tests/files/api` that the
+   new schema rejects. If `mmd-to-geonorge.xsl` changed, regenerate
+   `tests/files/reference/pycsw_dist_translated.xml` and review the diff.
+4. Check that the Solr configset tag used in production supports the new
+   MMD version, and that solrindexer does too. Run the local Solr
+   integration test below against that configset.
+5. Build the container and try the validate endpoint:
+   ```bash
+   podman build -t localhost/dmci:test .
+   podman run -d --name dmci-test -p 127.0.0.1:8000:8000 localhost/dmci:test
+   curl -s --data-binary @tests/files/api/passing.xml \
+       http://127.0.0.1:8000/v1/validate          # Everything is OK
+   curl -s --data-binary @tests/files/api/passing_mmdv3.xml \
+       http://127.0.0.1:8000/v1/validate          # OK + warning
+   podman rm -f -v dmci-test && podman rmi localhost/dmci:test
+   ```
+6. Deploy to the development environment and check ingestion there.
+
 ## Solr distribution
 
 DMCI uses the single-record API in solrindexer v4.0.4. It checks the Solr ID

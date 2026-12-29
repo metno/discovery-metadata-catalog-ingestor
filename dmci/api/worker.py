@@ -30,6 +30,9 @@ from dmci.tools import CheckMMD, get_metadata_id
 
 logger = logging.getLogger(__name__)
 
+MMD_NAMESPACE = "http://www.met.no/schema/mmd"
+LANDING_PAGE_TYPE = "Dataset landing page"
+
 
 class Worker:
     """Validate an MMD file and run it through the distributors."""
@@ -275,40 +278,66 @@ class Worker:
         return valid, msg
 
     def _add_landing_page(self, data, catalog_url, dataset_uuid):
-        """Inserts the landing page info in the data bytes string and returns the modified string
-        <related_information>
-           <type>Dataset landing page</type>
-           <resource>https://data.met.no/dataset/{dataset_uuid}</resource>
-        </related_information>"""
+        """Set the dataset landing page of the MMD record in data.
 
-        # each of the related_information types has its own block so we do not eed to worry
-        # about there being other <mmd:related_information> </mmd:related_information> blocks
-        # already, unless it's a Dataset Landing Page block
-        if not bool(re.search(b"Dataset landing page", data)):
-            matchstring_end = b"\n</mmd:mmd>\n"
-            end_mod = str.encode(
-                f"\n  <mmd:related_information>\n    <mmd:type>Dataset landing page</mmd:type>"
-                f"\n    <mmd:description/>"
-                f"\n    <mmd:resource>{catalog_url}/dataset/{dataset_uuid}</mmd:resource>"
-                f"\n  </mmd:related_information>\n</mmd:mmd>\n"
-            )
-            data_mod = re.sub(matchstring_end, end_mod, data)
+        The related_information block of type "Dataset landing page"
+        is rebuilt, or appended if there is none:
+
+            <related_information>
+              <type>Dataset landing page</type>
+              <description/>
+              <resource>{catalog_url}/dataset/{dataset_uuid}</resource>
+            </related_information>
+
+        The block follows the indentation of the record, if any.
+        Returns the record as UTF-8 bytes with an XML declaration.
+        """
+        root = etree.fromstring(data)
+        indent = self._indent_unit(root)
+        block = self._find_landing_page(root)
+        if block is None:
+            last = root[-1]
+            block = etree.SubElement(root, f"{{{MMD_NAMESPACE}}}related_information")
+            if indent is not None:
+                block.tail, last.tail = last.tail, root.text
         else:
-            # there is already a block of related_information with Dataset landing page,
-            # we replace whatever the content inside it
-            match_datasetlandingpage = re.search(
-                b"<mmd:type>Dataset landing page</mmd:type>(.+?)</mmd:related_information>",
-                data,
-                re.DOTALL,
-            )
-            found_datasetlandingpage = match_datasetlandingpage.group(1)
-            datasetlandingpage_mod = str.encode(
-                f"\n    <mmd:description/>\n    "
-                f"<mmd:resource>{catalog_url}/dataset/{dataset_uuid}</mmd:resource>\n  "
-            )
-            data_mod = re.sub(found_datasetlandingpage, datasetlandingpage_mod, data)
+            del block[:]
+            block.text = None
 
-        return data_mod
+        resource = f"{catalog_url}/dataset/{dataset_uuid}"
+        for name, text in (
+            ("type", LANDING_PAGE_TYPE),
+            ("description", None),
+            ("resource", resource),
+        ):
+            etree.SubElement(block, f"{{{MMD_NAMESPACE}}}{name}").text = text
+        if indent is not None:
+            etree.indent(block, space=indent, level=1)
+
+        logger.info("Dataset landing page: %s", resource)
+        tree = root.getroottree()
+        return etree.tostring(tree, xml_declaration=True, encoding="UTF-8") + b"\n"
+
+    @staticmethod
+    def _indent_unit(root):
+        """Return the indentation of the children of root, or None if
+        the record is not indented.
+        """
+        text = root.text
+        if text is None or text.strip() or "\n" not in text:
+            return None
+        return text.rsplit("\n", 1)[1]
+
+    @staticmethod
+    def _find_landing_page(root):
+        """Return the first related_information element of type
+        "Dataset landing page", or None.
+        """
+        for block in root.iterfind(f"{{{MMD_NAMESPACE}}}related_information"):
+            block_type = block.findtext(f"{{{MMD_NAMESPACE}}}type") or ""
+            if block_type.strip() == LANDING_PAGE_TYPE:
+                return block
+        return None
 
     def _extract_metadata_id(self, xml_doc):
         """Set the class variables namespace and file_metadata_id.

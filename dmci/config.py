@@ -43,6 +43,7 @@ class Config:
     max_permitted_size: int = 100000  # Size of files permitted through API
     mmd_xsl_path: str | None = None
     mmd_xsd_path: str | None = None
+    mmd_v3_to_v4_xsl_path: str | None = None
     path_to_parent_list: str | None = None
 
     # PyCSW Distributor
@@ -112,6 +113,9 @@ class Config:
         self.max_permitted_size = conf.get("max_permitted_size", self.max_permitted_size)
         self.mmd_xsl_path = conf.get("mmd_xsl_path", self.mmd_xsl_path)
         self.mmd_xsd_path = conf.get("mmd_xsd_path", self.mmd_xsd_path)
+        self.mmd_v3_to_v4_xsl_path = conf.get(
+            "mmd_v3_to_v4_xsl_path", self.mmd_v3_to_v4_xsl_path
+        )
         self.path_to_parent_list = conf.get("path_to_parent_list", self.path_to_parent_list)
 
     def _read_pycsw(self):
@@ -150,6 +154,9 @@ class Config:
         valid = True
 
         valid &= self._check_file_exists(self.mmd_xsd_path, "mmd_xsd_path")
+        valid &= self._check_file_exists(
+            self.mmd_v3_to_v4_xsl_path, "mmd_v3_to_v4_xsl_path"
+        )
         valid &= self._check_folder_exists(self.distributor_cache, "distributor_cache")
         valid &= self._check_folder_exists(self.rejected_jobs_path, "rejected_jobs_path")
         valid &= self._check_file_exists(self.path_to_parent_list, "path_to_parent_list")

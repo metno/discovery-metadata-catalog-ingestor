@@ -22,8 +22,9 @@ STARTUP_TIMEOUT=180
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 2
 
 stop_solr() {
-    # Ignore the error if no such container exists
-    "${RUNTIME}" rm --force "${CONTAINER}" >/dev/null 2>&1 || true
+    # Also remove the anonymous /var/solr volume of the solr image.
+    # Ignore the error if no such container exists.
+    "${RUNTIME}" rm --force --volumes "${CONTAINER}" >/dev/null 2>&1 || true
 }
 
 start_solr() {

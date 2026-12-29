@@ -23,7 +23,7 @@ The requirements can also be installed with:
 pip install -r requirements.txt
 ```
 
-The `xslt/mmd-to-geonorge.xsl` and `xsd/mmd_strict.xsd` files are needed from [github.com/metno/mmd](https://github.com/metno/mmd), and should be set as the values of to the `mmd_xsl_path` and `mmd_xsd_path` config variables.
+The `xslt/mmd-to-geonorge.xsl`, `xsd/mmd_strict.xsd` and `xslt/mmdv3-to-mmdv4.xsl` files are needed from [github.com/metno/mmd](https://github.com/metno/mmd) (v4.0 or later), and should be set as the values of the `mmd_xsl_path`, `mmd_xsd_path` and `mmd_v3_to_v4_xsl_path` config variables. Keep the MMD folder layout: `mmdv3-to-mmdv4.xsl` reads `../thesauri/mmd-vocabulary.xml`. Records that are not valid MMD v4 are converted from MMD v3 when possible, see `DOCUMENTATION.md`.
 
 ## Development Environment
 
@@ -39,7 +39,7 @@ mamba activate dmci
 
 The tests use the MMD schema and XSLT files from the MMD version set by `ARG MMD_VERSION` in the
 `Dockerfile`. They are fetched into `tests/files/mmd` by `tests/fetch_mmd.sh`, which `run_checks.sh`
-and `run_dummy.sh` call automatically. To update MMD, change that one line in the `Dockerfile`.
+and `run_dummy.sh` call automatically. To update MMD, follow "Updating MMD" in `DOCUMENTATION.md`.
 
 ## Environment Variables
 
@@ -79,6 +79,7 @@ dmci:
   max_permitted_size: 100000
   mmd_xsl_path: path/to/mmd/xslt/mmd-to-geonorge.xsl
   mmd_xsd_path: path/to/mmd/xsd/mmd_strict.xsd
+  mmd_v3_to_v4_xsl_path: path/to/mmd/xslt/mmdv3-to-mmdv4.xsl
   path_to_parent_list: parent-uuid-list.xml
 
 pycsw:
