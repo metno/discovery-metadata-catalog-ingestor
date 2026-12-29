@@ -2,13 +2,35 @@
 
 ## CURRENT STATUS AND NEXT STEPS
 
-**Status (2026-12-28)**
+**Status (2026-12-29)**
+- Migrated DMCI to solrindexer v4.0.4 (uncommitted on `375fcf8`).
+  Both dependency pins and the local `dmci` environment are updated.
+- Correction: v4 removed the `indexdata` module, not the single-record
+  API. Both `IndexMMD` and `MMD4SolR` are exported by `solrindexer`
+  and defined in `solrindexer/mmd.py` (upstream `1b21bfa`).
+- Verified with the repository's child and parent XML fixtures and
+  mocked Solr transport, not a live core. `update_parent` with
+  `fail_on_missing=True` failed after just a GET for a missing parent.
+  For an unflagged parent, the atomic `isParent` update preceded the
+  child add. Neither write requested a commit. With `always_commit=False`,
+  `delete` sent a separate commit only when `commit=True`.
+- The initial probe mocked feature enrichment. The regression tests
+  instead mock the remote OPeNDAP call and exposed a v4.0.4 issue:
+  `index_record` passes a tuple to pysolr. DMCI now unpacks
+  `process_feature_type` itself and disables the duplicate lookup.
+- Verified against a real Solr core: `./run_solr_local.sh` runs Solr
+  9.11.0 (Lucene 9.12.3) with the `metsis-solr-configset` v4.0.0
+  schema (`mmd-v4.0`, no catch-all field). The optional
+  `tests/test_dist/test_solr_integration.py` passed with rootless
+  Podman (default) and with Docker (`CONTAINER_RUNTIME=docker`); the
+  MMD v3.5.2 fixtures were accepted by that schema.
 - `environment.yml` (env `dmci`), `run_checks.sh`, `run_dummy.sh` and
   `dummy_config.yaml` added; a fresh env gives the same
   `./run_checks.sh` summary as the original one.
-- Latest `./run_checks.sh`: PASS py_compile, codespell, flake8, mypy,
-  complexipy, mmd_fetch, pytest, shellcheck. FAIL pylint
-  (uncommitted work; fixes for findings listed in `DISCUSSIONS_LOG.md`).
+- Latest `./run_checks.sh` (v4.0.4): PASS py_compile, codespell,
+  ruff, flake8, mypy, complexipy, mmd_fetch, pytest (64 passed,
+  1 skipped: the integration test), shellcheck.
+  FAIL pylint: `dmci/config.py:33` R0902 (accepted, flat config API).
   - ruff now PASS (solr_dist excepts narrowed via `SOLR_ERRORS`,
     `pysolr` added to `setup.cfg`/`requirements.txt`).
   - pylint 9.99/10. Remaining: R0902 on `Config` (19 attributes).
@@ -24,23 +46,25 @@
 - `run_checks.sh` codespell skips `tests/files` (fixtures, vendored MMD).
 - MMD version is read from `ARG MMD_VERSION` in the `Dockerfile`;
   `tests/fetch_mmd.sh` fetches it for tests and `run_dummy.sh`.
-- solrindexer pinned to `v2.3.0` (was `v2.2.3`; all 56 tests pass).
-  Note: upstream tags v2.1.0-v2.2.3 report `__version__ = "2.1.0"`.
 
 **Next steps**
-1. Migrate `dmci/distributors/solr_dist.py` to
-   solrindexer v4 (tested v4.0.4).
-   - v4 removed `solrindexer.indexdata` (`IndexMMD`, `MMD4SolR`);
-     it now has `solrindexer.indexer.BulkIndexer` and a rewritten
-     `solrindexer.mmd.MMD4SolR`.
-   - dmci uses `IndexMMD.get_dataset`, `update_parent`, delete and
-     commit calls; find their v4 equivalents (or reimplement).
-   - Update `tests/test_dist/test_solr_dist.py`, then bump the pin in
-     `setup.cfg` and `requirements.txt`.
-2. Future task: migrate mmd to v4.0
-3. Accepted (user decision): `Config` R0902 stays; flat config API
-   kept. Revisit only if the config is restructured.
+1. Close issue #205 (update container to latest MMD) by migrating MMD
+   to v4.0 (tagged upstream 2026-06-19). The Dockerfile still pins
+   v3.5.2 (`cbee72f`, 2024-05-31). Findings against the v4.0 XSD:
+   - 6 of the 7 fixtures valid today become invalid, all on
+     `keywords/@vocabulary` (now an enum: `GCMD` -> `GCMDSK`,
+     `Norwegian thematic categories` -> `NORTHEMES`).
+   - `CheckMMD.check_cf` looks for the v3 vocabulary name
+     `Climate and Forecast Standard Names` (v4: `CFSTDN`).
+   - `mmd.xsd`, `xml.xsd` and `xslt/mmd-to-geonorge.xsl` keep their
+     paths; DIF schemas moved to subfolders.
+   Then update fixtures and reference files, run checks, `run_dummy.sh`
+   and the Solr integration test, and document the update process.
 
 **Open questions**
-- Is v4 behaviour (e.g. parent handling, always_commit) acceptable
-  for dmci's insert/update/delete semantics?
+- After the MMD v4.0 bump, should DMCI reject MMD v3 records, or
+  convert them on ingest (MMD ships `xslt/mmdv3-to-mmdv4.xsl`)?
+- Do any downstream consumers rely on the old `dataset_type` labels?
+  The configset v4.0.0 schema has no such field (v3.5.3-solr9 had).
+- Does production run Solr 9.11.0? The configset only requires
+  `solr:9` (floating tag) and luceneMatchVersion 9.12.

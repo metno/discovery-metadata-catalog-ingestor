@@ -22,7 +22,8 @@ import logging
 import pysolr
 from lxml import etree
 from requests.auth import HTTPBasicAuth
-from solrindexer.indexdata import IndexMMD, MMD4SolR
+from solrindexer import IndexMMD, MMD4SolR
+from solrindexer.tools import process_feature_type
 
 from dmci.distributors.distributor import DistCmd, Distributor
 
@@ -58,9 +59,12 @@ class SolRDist(Distributor):
 
         self.authentication = self._init_authentication()
 
-        #  Create connection to solr
-        self.mysolr = IndexMMD(self._conf.solr_service_url, always_commit=False,
-                               authentication=self.authentication, config={})
+        # v4.0.4 index_record passes the feature lookup tuple to
+        # pysolr. Unpack it in _index_record instead.
+        self.mysolr = IndexMMD(
+            self._conf.solr_service_url, always_commit=False,
+            authentication=self.authentication, config={"skip-feature-type": True},
+        )
 
     def _init_authentication(self):
         if self._conf.solr_username is not None and self._conf.solr_password is not None:
@@ -134,13 +138,19 @@ class SolRDist(Distributor):
             return status, msg
         return self._index_record(newdoc, add_thumbnail=False, level=2)
 
-    def _index_record(self, newdoc, add_thumbnail=False, level=1):
-        """ Wrapper function to return correct parameters (status and msg).
-        """
+    def _index_record(
+        self, newdoc: dict, add_thumbnail: bool = False, level: int = 1
+    ) -> tuple[bool, str]:
+        """Enrich an OPeNDAP record and send the document to Solr."""
         try:
+            if "data_access_url_opendap" in newdoc:
+                newdoc, error = process_feature_type(newdoc)
+                if error:
+                    logger.warning("No feature type for %s: %s", newdoc["id"], error)
             status, msg = self.mysolr.index_record(
                 newdoc, addThumbnail=add_thumbnail, level=level)
-            logger.info("Indexed document %s in SolR", newdoc['metadata_identifier'])
+            if status:
+                logger.info("Indexed document %s in SolR", newdoc['metadata_identifier'])
         except SOLR_ERRORS as e:
             msg = f"Could not index file {self._xml_file}, in SolR. Reason: {e!s}"
             logger.error(msg)

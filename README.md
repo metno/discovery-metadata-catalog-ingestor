@@ -15,8 +15,8 @@ For the main packages:
 | flask        | `pip install flask`    | `python3-flask`    | https://github.com/pallets/flask      |
 | lxml         | `pip install lxml`     | `python3-lxml`     | https://github.com/lxml/lxml          |
 
-In addition, the tool `metvocab` must be installed from
-[github.com/metno/met-vocab-tools](https://github.com/metno/met-vocab-tools).
+The requirements include [metvocab](https://github.com/metno/met-vocab-tools)
+and [solrindexer v4.0.4](https://github.com/metno/solr-indexer/tree/v4.0.4).
 
 The requirements can also be installed with:
 ```bash
@@ -33,6 +33,8 @@ mamba activate dmci
 ./run_checks.sh                       # py_compile, codespell, ruff, pylint, flake8, mypy,
                                       # complexipy, pytest and shellcheck
 ./run_dummy.sh                        # start the API with dummy_config.yaml (file distributor)
+./run_solr_local.sh start             # local Solr for the optional integration test,
+                                      # see DOCUMENTATION.md
 ```
 
 The tests use the MMD schema and XSLT files from the MMD version set by `ARG MMD_VERSION` in the
@@ -93,7 +95,13 @@ solr:
   solr_service_url: http://localhost
   solr_username: username
   solr_password: psw
+  missing_parent_fail: true
+  commit_on_delete: false
 ```
+
+By default, the Solr distributor rejects a child insert or update if the parent is missing.
+It does not request a commit on insert or update. Set `commit_on_delete: true` to request
+an explicit commit after a successful delete. See [Solr distribution](DOCUMENTATION.md#solr-distribution).
 
 ## Usage
 

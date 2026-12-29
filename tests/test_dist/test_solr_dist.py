@@ -16,13 +16,143 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 """
+import json
 import uuid
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call
 
 import pytest
 from tools import causeException
 
+from dmci import CONFIG
 from dmci.distributors import SolRDist
 from dmci.distributors.distributor import DistCmd
+
+CHILD_UUID = uuid.UUID("a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b")
+CHILD_ID = f"test-no-{CHILD_UUID}"
+PARENT_UUID = "64db6102-14ce-41e9-b93b-61dbb2cb8b4e"
+PARENT_ID = f"test-no-{PARENT_UUID}"
+MISSING = json.dumps({"doc": None})
+PARENT_DOC = {"id": PARENT_ID, "metadata_identifier": f"test.no:{PARENT_UUID}", "isParent": False}
+PARENT = json.dumps({"doc": PARENT_DOC})
+
+
+@pytest.fixture(autouse=True)
+def solr_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Provide a core URL independently of other tests loading config."""
+    monkeypatch.setattr(CONFIG, "solr_service_url", "http://solr.invalid/core")
+
+
+@pytest.fixture
+def solr_request(monkeypatch: pytest.MonkeyPatch, solr_ping_ok: None) -> Mock:
+    """Keep XML conversion and request serialization, but stay offline."""
+    send = Mock()
+    monkeypatch.setattr("pysolr.Solr._send_request", send)
+    dataset = SimpleNamespace(attributes={"featureType": "timeSeries"})
+    monkeypatch.setattr("solrindexer.tools.open_url", Mock(return_value=dataset))
+    return send
+
+
+@pytest.mark.dist
+@pytest.mark.parametrize("command", ["insert", "update"])
+def test_missing_parent_blocks_child(command: str, filesDir: str, solr_request: Mock) -> None:
+    """Reject a child before any write if its parent is missing."""
+    solr_request.side_effect = [MISSING, MISSING]
+    job = SolRDist(command, xml_file=Path(filesDir) / "api" / "passing.xml")
+
+    success, message = job.run()
+
+    assert not success
+    assert PARENT_ID in message
+    assert solr_request.call_args_list == [
+        call("get", f"/get?id={CHILD_ID}"),
+        call("get", f"/get?id={PARENT_ID}"),
+    ]
+
+
+@pytest.mark.dist
+def test_parent_before_child(filesDir: str, solr_request: Mock) -> None:
+    """Flag the parent before adding the child, without committing."""
+    solr_request.side_effect = [MISSING, PARENT, "{}", "{}"]
+    job = SolRDist("insert", xml_file=Path(filesDir) / "api" / "passing.xml")
+
+    assert job.run()[0]
+    _, _, flag, add = solr_request.call_args_list
+    assert flag.args[:2] == add.args[:2] == ("post", "update/")
+    assert json.loads(flag.args[2]) == [{"id": PARENT_ID, "isParent": {"set": True}}]
+    (child,) = json.loads(add.args[2])
+    assert child["id"] == CHILD_ID
+    assert child["related_dataset_id"] == PARENT_ID
+    assert child["isChild"] is True
+    assert child["feature_type"] == "timeSeries"
+
+
+@pytest.mark.dist
+def test_feature_lookup_failure(
+    filesDir: str, solr_request: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Index the child without enrichment if OPeNDAP is unavailable."""
+    lookup = Mock(side_effect=OSError("offline"))
+    monkeypatch.setattr("solrindexer.tools.open_url", lookup)
+    parent = json.dumps({"doc": {**PARENT_DOC, "isParent": True}})
+    solr_request.side_effect = [MISSING, parent, "{}"]
+    job = SolRDist("update", xml_file=Path(filesDir) / "api" / "passing.xml")
+
+    assert job.run()[0]
+    lookup.assert_called_once()
+    _, _, add = solr_request.call_args_list
+    (child,) = json.loads(add.args[2])
+    assert child["id"] == CHILD_ID
+    assert "feature_type" not in child
+
+
+@pytest.mark.dist
+def test_missing_parent_opt_out(
+    filesDir: str, solr_request: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Respect an explicit opt-out without creating a missing parent."""
+    monkeypatch.setattr(CONFIG, "fail_on_missing_parent", False)
+    solr_request.side_effect = [MISSING, MISSING, "{}"]
+    job = SolRDist("insert", xml_file=Path(filesDir) / "api" / "passing.xml")
+
+    assert job.run()[0]
+    _, _, add = solr_request.call_args_list
+    assert json.loads(add.args[2])[0]["id"] == CHILD_ID
+
+
+@pytest.mark.dist
+def test_existing_record_insert_and_update(filesDir: str, solr_request: Mock) -> None:
+    """Only update may overwrite an existing record."""
+    xml = Path(filesDir) / "api" / "aqua-modis-parent.xml"
+    solr_request.side_effect = [PARENT, PARENT, "{}"]
+
+    assert not SolRDist("insert", xml_file=xml).run()[0]
+    solr_request.assert_called_once_with("get", f"/get?id={PARENT_ID}")
+    assert SolRDist("update", xml_file=xml).run()[0]
+    add = solr_request.call_args
+    assert add.args[:2] == ("post", "update/")
+    assert json.loads(add.args[2])[0]["id"] == PARENT_ID
+
+
+@pytest.mark.dist
+@pytest.mark.parametrize("commit", [False, True])
+def test_delete_commit(
+    commit: bool, solr_request: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Commit only when requested and only after deleting the record."""
+    monkeypatch.setattr(CONFIG, "commit_on_delete", commit)
+    solr_request.side_effect = [json.dumps({"doc": {"id": CHILD_ID}}), "{}", "{}"]
+    worker = SimpleNamespace(namespace="test.no")
+
+    assert SolRDist("delete", metadata_uuid=CHILD_UUID, worker=worker).run()[0]
+    lookup, delete, *remaining = solr_request.call_args_list
+    assert lookup == call("get", f"/get?id={CHILD_ID}")
+    assert delete.args[:2] == ("post", "update/")
+    assert CHILD_ID in str(delete.args[2])
+    assert [req.args[:2] for req in remaining] == (
+        [("post", "update/?commit=true")] if commit else []
+    )
 
 
 class MockIndexMMD:

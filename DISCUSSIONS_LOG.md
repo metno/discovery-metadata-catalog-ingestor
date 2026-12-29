@@ -62,3 +62,34 @@ complex functions; investigate v4 behaviour later.
 - Kept `ubuntu-latest` (user decision); no `run_checks.sh` created (user decision).
 - Ran the test suite locally on Python 3.12 and 3.14 (56 passed).
 **Outcome:** Committed locally; push and PR must be done by the user (no GitHub access here).
+
+## 2026-12-29 — Solr single-record migration plan
+**Prompt:** Keep DMCI's parent check and verify v4 commit handling.
+**Actions:**
+- Confirmed v4.0.4 still exports `IndexMMD` and `MMD4SolR`.
+- Checked parent and delete requests offline and updated `INVESTIGATION.md`.
+**Outcome:** Keep the single-record API; no bulk pipeline or replacement client is needed.
+
+## 2026-12-29 — Migrate to solrindexer v4.0.4
+**Prompt:** Implement the single-record migration plan.
+**Actions:**
+- Updated both pins and the import; added offline Solr request tests.
+- Unpacked the v4 OPeNDAP lookup result so pysolr receives a document.
+**Outcome:** 64 tests pass; only the accepted pylint R0902 finding remains.
+
+## 2026-12-29 — Local Solr verification
+**Prompt:** Run Solr locally with Docker; is the production schema accessible?
+**Actions:** Found the schema source (`metno/metsis-solr-configsets`), but it returns 404 here; Docker is not installed.
+**Outcome:** Blocked until the user provides the configset and a Docker host.
+
+## 2026-12-29 — Local Solr integration test
+**Prompt:** Configset copied to `~/dev`; install a container runtime reproducibly (chose Podman, configset v4.0.0).
+**Actions:**
+- Added `run_solr_local.sh` and `tests/solr/Dockerfile` (Solr 9.11.0, JTS jar), plus the optional `test_solr_integration.py`.
+- Verified with Docker; Podman needs `uidmap` and `slirp4netns`. Documented in `DOCUMENTATION.md`.
+**Outcome:** Integration test passes against the v4.0.0 schema with Podman and Docker.
+
+## 2026-12-29 — Alignment with issue #205
+**Prompt:** Check that the work aligns with issue #205 (update container to latest MMD).
+**Actions:** Compared the four tasks with the repository; validated fixtures against the MMD v4.0 XSD.
+**Outcome:** Not closed yet: Dockerfile still pins v3.5.2; v4.0 bump needs fixture, CheckMMD and doc updates.
