@@ -61,10 +61,17 @@ class SolRDist(Distributor):
 
         # v4.0.4 index_record passes the feature lookup tuple to
         # pysolr. Unpack it in _index_record instead.
-        self.mysolr = IndexMMD(
-            self._conf.solr_service_url, always_commit=False,
-            authentication=self.authentication, config={"skip-feature-type": True},
-        )
+        self._solr_init_error: str | None = None
+        try:
+            self.mysolr = IndexMMD(
+                self._conf.solr_service_url, always_commit=False,
+                authentication=self.authentication, config={"skip-feature-type": True},
+            )
+        except SystemExit as error:
+            self._solr_init_error = (
+                f"Could not initialize SolR client: {error.code}"
+            )
+            logger.error(self._solr_init_error)
 
     def _init_authentication(self):
         if self._conf.solr_username is not None and self._conf.solr_password is not None:
@@ -79,6 +86,14 @@ class SolRDist(Distributor):
             DistCmd.UPDATE: self._add,
             DistCmd.DELETE: self._delete,
         }
+
+    def run(self):
+        """Return a normal failure result when the SolR client did not initialize."""
+        if self._solr_init_error is not None:
+            if not self.is_valid():
+                return False, "The run job is invalid"
+            return False, self._solr_init_error
+        return super().run()
 
     def _add(self):
         """Index to SolR."""

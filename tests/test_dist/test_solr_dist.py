@@ -22,7 +22,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
+import pysolr
 import pytest
+from solrindexer import IndexMMD
 from tools import causeException
 
 from dmci import CONFIG
@@ -155,23 +157,6 @@ def test_delete_commit(
     )
 
 
-class MockIndexMMD:
-    def __init__(self, *args, **kwargs):
-        pass
-
-    def get_dataset(self, *args, **kwargs):
-        is_indexed = {
-            'doc': None,
-        }
-        return is_indexed
-
-    def index_record(self, *args, **kwargs):
-        return True, 'test'
-
-    def update_parent(self, *args, **kwargs):
-        return True, "Test successful update message"
-
-
 class MockMMD4SolR:
     def __init__(self, *args, **kwargs):
         pass
@@ -187,28 +172,19 @@ class MockMMD4SolR:
         return solr_formatted
 
 
-class MockFailIndexMMD:
-    def __init__(self, *args, **kwargs):
-        pass
-
-    def get_dataset(self, *args, **kwargs):
-        is_indexed = None
-        return is_indexed
-
-    def index_record(self, *args, **kwargs):
-        return True, 'test'
-
-    def update_parent(self, *args, **kwargs):
-        return True, "Test successful update message"
-
-
-class mockResp:
-    text = "Mock response"
-    status_code = 200
-
-
-class mockWorker:
-    namespace = ""
+@pytest.fixture
+def fake_index(monkeypatch):
+    """Create an interface-checked index fake that records every call."""
+    index = Mock(spec_set=IndexMMD)
+    index.get_dataset.return_value = {"doc": None}
+    index.index_record.return_value = (True, "test")
+    index.update_parent.return_value = (True, "Test successful update message")
+    index.delete.return_value = (True, "deleted")
+    monkeypatch.setattr(
+        "dmci.distributors.solr_dist.IndexMMD",
+        Mock(return_value=index),
+    )
+    return index
 
 
 @pytest.mark.dist
@@ -220,6 +196,32 @@ def testDistSolR_Init(tmpUUID, solr_ping_ok):
     assert SolRDist("update", metadata_uuid=tmpUUID).is_valid() is False
     assert SolRDist("delete", metadata_uuid=tmpUUID).is_valid() is True
     assert SolRDist("blabla", metadata_uuid=tmpUUID).is_valid() is False
+
+
+@pytest.mark.dist
+@pytest.mark.parametrize("command", ["insert", "delete"])
+def testDistSolR_IndexMMDExitReturnsFailure(
+    command, mockXml, monkeypatch
+):
+    """Return an error result when the Solr client cannot initialize."""
+    ping = Mock(side_effect=pysolr.SolrError("offline"))
+    monkeypatch.setattr("pysolr.Solr.ping", ping)
+    if command == "insert":
+        distributor = SolRDist(command, xml_file=mockXml)
+    else:
+        distributor = SolRDist(
+            command,
+            metadata_uuid=uuid.UUID("250ba38f-1081-4669-a429-f378c569db32"),
+            worker=SimpleNamespace(namespace="no.test"),
+        )
+
+    assert distributor.run() == (
+        False,
+        "Could not initialize SolR client: 1",
+    )
+    invalid = SolRDist("insert", metadata_uuid=uuid.uuid4())
+    assert invalid.run() == (False, "The run job is invalid")
+    assert ping.call_count == 2
 
 
 @pytest.mark.dist
@@ -240,7 +242,7 @@ def testDistSolR_InitAuthentication(mockXml, solr_ping_ok):
 
 
 @pytest.mark.dist
-def testDistSolR_Run(mockXml, solr_ping_ok):
+def testDistSolR_Run(mockXml, fake_index):
     """Test the SolRDist class run function."""
 
     # Initialise object, and check that it validates
@@ -254,21 +256,28 @@ def testDistSolR_Run(mockXml, solr_ping_ok):
 
     tstDist._valid = True
 
-    # Mock functions called by SolRDist.run
-    tstDist._add = lambda *a: (True, "test")
-    tstDist._delete = lambda *a: (True, "test")
+    # Different results and call counts show that each command dispatches
+    # to the intended handler.
+    tstDist._add = Mock(return_value=(True, "added"))
+    tstDist._delete = Mock(return_value=(True, "deleted"))
+    for command, result, add_count, delete_count in (
+        (DistCmd.INSERT, (True, "added"), 1, 0),
+        (DistCmd.UPDATE, (True, "added"), 1, 0),
+        (DistCmd.DELETE, (True, "deleted"), 0, 1),
+    ):
+        tstDist._add.reset_mock()
+        tstDist._delete.reset_mock()
+        tstDist._cmd = command
+        assert tstDist.run() == result
+        assert tstDist._add.call_count == add_count
+        assert tstDist._delete.call_count == delete_count
 
-    tstDist._cmd = DistCmd.INSERT
-    assert tstDist.run() == (True, "test")
-
-    tstDist._cmd = DistCmd.UPDATE
-    assert tstDist.run() == (True, "test")
-
-    tstDist._cmd = DistCmd.DELETE
-    assert tstDist.run() == (True, "test")
-
+    tstDist._add.reset_mock()
+    tstDist._delete.reset_mock()
     tstDist._cmd = 1234
     assert tstDist.run() == (False, "No job was run")
+    tstDist._add.assert_not_called()
+    tstDist._delete.assert_not_called()
 
 
 @pytest.mark.dist
@@ -288,84 +297,87 @@ def testDistSolR_AddMMD4SolRRaisesException(mockXml, monkeypatch, solr_ping_ok):
 
 
 @pytest.mark.dist
-def testDistSolR_AddSuccessful(mockXml, monkeypatch):
-    """ Test that the _add function successfully completes with the
-    correct return message.
-    """
-    with monkeypatch.context() as mp:
-        mp.setattr("dmci.distributors.solr_dist.MMD4SolR",
-                   lambda *args, **kwargs: MockMMD4SolR(*args, **kwargs))
-        mp.setattr("dmci.distributors.solr_dist.IndexMMD",
-                   lambda *args, **kwargs: MockIndexMMD(*args, **kwargs))
+def testDistSolR_AddSuccessful(mockXml, monkeypatch, fake_index):
+    """Check the lookup and index arguments for a parent record."""
+    monkeypatch.setattr("dmci.distributors.solr_dist.MMD4SolR", MockMMD4SolR)
+    tstDist = SolRDist("insert", xml_file=mockXml)
+    assert tstDist.is_valid()
+    assert tstDist._add() == (True, "test")
 
-        # Initialise object, and check that it validates
-        tstDist = SolRDist("insert", xml_file=mockXml)
-        assert tstDist.is_valid()
-        assert tstDist._add() == (
-            True, "test"
-        )
-        # Check that it fails correctly if index_record raises an
-        # exception
-        mp.setattr(MockIndexMMD, "index_record", causeException)
-        assert tstDist._add() == (
-            False, f"Could not index file {mockXml}, in SolR. Reason: Test Exception"
-        )
+    newdoc = MockMMD4SolR().tosolr()
+    fake_index.get_dataset.assert_called_once_with(newdoc["id"])
+    fake_index.index_record.assert_called_once_with(
+        newdoc, addThumbnail=False, level=1
+    )
+    fake_index.update_parent.assert_not_called()
+
+    fake_index.index_record.side_effect = causeException
+    assert tstDist._add() == (
+        False,
+        f"Could not index file {mockXml}, in SolR. Reason: Test Exception",
+    )
 
 
 @pytest.mark.dist
-def testDistSolR_AddFailsWithConnectionFailure(mockXml, monkeypatch):
-    """ Test that the add function fails when failed to make connection with solr"""
-    with monkeypatch.context() as mp:
-        mp.setattr("dmci.distributors.solr_dist.MMD4SolR",
-                   lambda *args, **kwargs: MockMMD4SolR(*args, **kwargs))
-        mp.setattr("dmci.distributors.solr_dist.IndexMMD",
-                   lambda *args, **kwargs: MockFailIndexMMD(*args, **kwargs))
+def testDistSolR_AddFailsWithConnectionFailure(mockXml, monkeypatch, fake_index):
+    """Do not index a record when the dataset lookup fails."""
+    monkeypatch.setattr("dmci.distributors.solr_dist.MMD4SolR", MockMMD4SolR)
+    fake_index.get_dataset.return_value = None
+    tstDist = SolRDist("insert", xml_file=mockXml)
 
-        # Initialise object, and check that it validates
-        tstDist = SolRDist("insert", xml_file=mockXml)
-        assert tstDist.is_valid()
-        assert tstDist._add() == (False, "Failed to insert dataset in SolR.")
+    assert tstDist._add() == (False, "Failed to insert dataset in SolR.")
+    fake_index.index_record.assert_not_called()
+    fake_index.update_parent.assert_not_called()
 
 
-def testDistSolR_AddSuccessfulWithRelatedDataset(mockXml, monkeypatch):
-    """ Test that the _add function successfully completes with the
-    correct return message.
-    """
+@pytest.mark.dist
+def testDistSolR_AddSuccessfulWithRelatedDataset(
+    mockXml, monkeypatch, fake_index
+):
+    """Check child indexing follows a successful parent update."""
+    child_doc = {
+        "id": "no-met-dev-250ba38f-1081-4669-a429-f378c569db32",
+        "metadata_identifier": "no.met.dev:250ba38f-1081-4669-a429-f378c569db32",
+        "related_dataset": "no.met.dev:350ba38f-1081-4669-a429-f378c569db32",
+        "related_dataset_id": "no-met-dev-350ba38f-1081-4669-a429-f378c569db32",
+    }
+    monkeypatch.setattr("dmci.distributors.solr_dist.MMD4SolR", MockMMD4SolR)
+    monkeypatch.setattr(
+        MockMMD4SolR, "tosolr", lambda *args, **kwargs: dict(child_doc)
+    )
+    tstDist = SolRDist("insert", xml_file=mockXml)
+    assert tstDist._add() == (True, "test")
 
-    with monkeypatch.context() as mp:
-        mp.setattr("dmci.distributors.solr_dist.MMD4SolR",
-                   lambda *args, **kwargs: MockMMD4SolR(*args, **kwargs))
-        mp.setattr("dmci.distributors.solr_dist.IndexMMD",
-                   lambda *args, **kwargs: MockIndexMMD(*args, **kwargs))
-        mp.setattr(MockMMD4SolR, "tosolr",
-                   lambda *a, **k: {
-                       "doc": None,
-                       "id": "no-met-dev-250ba38f-1081-4669-a429-f378c569db32",
-                       "metadata_identifier": "no.met.dev:250ba38f-1081-4669-a429-f378c569db32",
-                       "related_dataset": "no.met.dev:350ba38f-1081-4669-a429-f378c569db32",
-                       "related_dataset_id": "no-met-dev-350ba38f-1081-4669-a429-f378c569db32",
-                   })
+    assert [item[0] for item in fake_index.method_calls] == [
+        "get_dataset",
+        "update_parent",
+        "index_record",
+    ]
+    fake_index.update_parent.assert_called_once_with(
+        child_doc["related_dataset_id"], fail_on_missing=True
+    )
+    fake_index.index_record.assert_called_once_with(
+        child_doc, addThumbnail=False, level=2
+    )
 
-        # Initialise object, and check that it validates
-        tstDist = SolRDist("insert", xml_file=mockXml)
-        assert tstDist.is_valid()
-        assert tstDist._add() == (
-            True, "test"
-        )
+    fake_index.reset_mock()
+    fake_index.update_parent.return_value = (False, "No parent")
+    assert tstDist._add() == (False, "No parent")
+    fake_index.index_record.assert_not_called()
 
-        # Check that it fails correctly if index_record raises an
-        # exception
-        mp.setattr(MockIndexMMD, "index_record", causeException)
-        assert tstDist._add() == (
-            False, f"Could not index file {mockXml}, in SolR. Reason: Test Exception"
-        )
+    fake_index.update_parent.side_effect = causeException
+    assert tstDist._add() == (
+        False, "Failed to update parent in SolR.Reason: Test Exception"
+    )
+    fake_index.index_record.assert_not_called()
 
-        # And failing when it fails to update_parent
-        mp.setattr(MockIndexMMD, "update_parent",
-                   lambda *a, **k: (False, "No parent"))
-        assert tstDist._add() == (
-            False, "No parent"
-        )
+    fake_index.update_parent.side_effect = None
+    fake_index.update_parent.return_value = (True, "parent updated")
+    fake_index.index_record.side_effect = causeException
+    assert tstDist._add() == (
+        False,
+        f"Could not index file {mockXml}, in SolR. Reason: Test Exception",
+    )
 
 
 @pytest.mark.dist
@@ -384,32 +396,30 @@ def testDistSolR_AddTosolrRaisesException(mockXml, monkeypatch, solr_ping_ok):
 
 
 @pytest.mark.dist
-def testDistSolR_AddUpdateParentRaisesException(mockXml, monkeypatch):
-    """ Test that the _add function fails correctly when
-    MMD4SolR.tosolr raises an exception.
-    """
-    with monkeypatch.context() as mp:
+def testDistSolR_AddUpdateParentRaisesException(
+    mockXml, monkeypatch, fake_index
+):
+    """Do not index a child when its parent update raises."""
+    child_doc = {
+        "id": "no-met-dev-250ba38f-1081-4669-a429-f378c569db32",
+        "metadata_identifier": "no.met.dev:250ba38f-1081-4669-a429-f378c569db32",
+        "related_dataset": "no.met.dev:350ba38f-1081-4669-a429-f378c569db32",
+        "related_dataset_id": "no-met-dev-350ba38f-1081-4669-a429-f378c569db32",
+    }
+    monkeypatch.setattr("dmci.distributors.solr_dist.MMD4SolR", MockMMD4SolR)
+    monkeypatch.setattr(
+        MockMMD4SolR, "tosolr", lambda *args, **kwargs: dict(child_doc)
+    )
+    fake_index.update_parent.side_effect = causeException
+    tstDist = SolRDist("insert", xml_file=mockXml)
 
-        mp.setattr("dmci.distributors.solr_dist.MMD4SolR",
-                   lambda *args, **kwargs: MockMMD4SolR(*args, **kwargs))
-        mp.setattr("dmci.distributors.solr_dist.IndexMMD",
-                   lambda *args, **kwargs: MockIndexMMD(*args, **kwargs))
-        mp.setattr(MockMMD4SolR, "tosolr",
-                   lambda *a, **k: {
-                       "doc": None,
-                       "id": "no-met-dev-250ba38f-1081-4669-a429-f378c569db32",
-                       "metadata_identifier": "no.met.dev:250ba38f-1081-4669-a429-f378c569db32",
-                       "related_dataset": "no.met.dev:350ba38f-1081-4669-a429-f378c569db32",
-                       "related_dataset_id": "no-met-dev-350ba38f-1081-4669-a429-f378c569db32",
-                   })
-
-        mp.setattr(MockIndexMMD, "get_dataset", lambda *a, **k: {'doc': None})
-
-        mp.setattr(MockIndexMMD, "update_parent", causeException)
-        tstDist = SolRDist("insert", xml_file=mockXml)
-        assert tstDist._add() == (
-            False, "Failed to update parent in SolR.Reason: Test Exception"
-        )
+    assert tstDist._add() == (
+        False, "Failed to update parent in SolR.Reason: Test Exception"
+    )
+    fake_index.update_parent.assert_called_once_with(
+        child_doc["related_dataset_id"], fail_on_missing=True
+    )
+    fake_index.index_record.assert_not_called()
 
 
 @pytest.mark.dist
@@ -435,24 +445,31 @@ def testDistSolR_AddDocExists(mockXml, monkeypatch, solr_ping_ok):
 
 
 @pytest.mark.dist
-def testDistSolR_Delete(monkeypatch, mockXml, solr_ping_ok):
+def testDistSolR_Delete(monkeypatch, mockXml, fake_index):
     """Test the SolRDist class delete via distributor.run()"""
     md_uuid = uuid.UUID("250ba38f-1081-4669-a429-f378c569db32")
 
     assert SolRDist("delete").run() == (False, "The run job is invalid")
     assert SolRDist("delete", xml_file=mockXml).run() == (False, "The run job is invalid")
 
-    assert SolRDist("delete", metadata_uuid=md_uuid, worker=mockWorker).is_valid()
+    worker = SimpleNamespace(namespace="")
+    assert SolRDist("delete", metadata_uuid=md_uuid, worker=worker).is_valid()
+    with pytest.raises(ValueError, match="Namespace cannot be empty"):
+        SolRDist("delete", metadata_uuid=md_uuid, worker=worker).run()
+    fake_index.delete.assert_not_called()
 
-    # mysolr.delete with and without namespace
-    with monkeypatch.context() as mp:
-        mp.setattr(
-            "dmci.distributors.solr_dist.IndexMMD.delete", lambda self, my_id, *b, **k:
-            ("Mock Response", my_id)
+    worker.namespace = "no.test"
+    for should_commit in (False, True):
+        fake_index.delete.reset_mock()
+        tstDist = SolRDist("delete", metadata_uuid=md_uuid, worker=worker)
+        tstDist._conf.commit_on_delete = should_commit
+        assert tstDist.run() == (True, "deleted")
+        fake_index.delete.assert_called_once_with(
+            "no.test:250ba38f-1081-4669-a429-f378c569db32",
+            commit=should_commit,
         )
-        with pytest.raises(ValueError):
-            res = SolRDist("delete", metadata_uuid=md_uuid, worker=mockWorker).run()
 
-        mockWorker.namespace = "no.test"
-        res = SolRDist("delete", metadata_uuid=md_uuid, worker=mockWorker).run()
-        assert res == ("Mock Response", "no.test:250ba38f-1081-4669-a429-f378c569db32")
+    fake_index.delete.return_value = (False, "not found")
+    assert SolRDist("delete", metadata_uuid=md_uuid, worker=worker).run() == (
+        False, "not found"
+    )

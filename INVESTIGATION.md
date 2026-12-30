@@ -2,7 +2,7 @@
 
 ## CURRENT STATUS AND NEXT STEPS
 
-**Status (2026-12-29)**
+**Status (2026-12-30)**
 - Committed `3846228` on branch `mmd_v4` (not pushed): DMCI uses
   solrindexer v4.0.4 (`IndexMMD`/`MMD4SolR` from `solrindexer`). DMCI
   unpacks `process_feature_type` itself because v4.0.4 `index_record`
@@ -52,19 +52,36 @@
   v4.0.0). The Podman-built DMCI image starts with its default config
   (no extra mounts), and `/v1/validate` with `mmd_strict.xsd` gave
   the same three results.
+- Issue #199: local branch `199-solr-dist-tests-v4` from `mmd_v4`;
+  uncommitted changes are limited to `dmci/distributors/solr_dist.py`,
+  `tests/test_dist/test_solr_dist.py`, `DOCUMENTATION.md`,
+  `DISCUSSIONS_LOG.md` and this file. The earlier main-branch test patch
+  is saved in the Copilot session files and was not applied here.
+- `SolRDist` now catches the `SystemExit` from solrindexer v4.0.4's
+  failed `IndexMMD` ping and returns a failed-job result. Regression
+  tests exercise the real `IndexMMD` constructor with a failed Solr ping
+  for INSERT and DELETE. Mock tests now check command routing and Solr
+  method arguments, order and non-calls; `fake_index` uses
+  `spec_set=IndexMMD`.
+- Issue #199 verification: the distributor tests, including the real
+  Solr integration test, pass (37 passed) with Solr 9.11.0 and configset
+  v4.0.0; the temporary container was stopped and removed.
 - Latest `./run_checks.sh`: PASS py_compile, codespell, ruff, flake8,
-  mypy, complexipy, mmd_fetch, pytest (74 passed, 1 skipped: the
-  integration test), shellcheck. FAIL pylint: `dmci/config.py:33`
-  R0902 (accepted; `Config` now has 20 attributes).
+  mypy, complexipy, mmd_fetch, pytest (76 passed, 1 skipped: opt-in
+  integration test), shellcheck. FAIL pylint only:
+  `dmci/config.py:33` R0902 (pre-existing/accepted; 20 attributes).
+  No findings in changed code.
 
 **Next steps**
-1. Push `mmd_v4` and open the PR against `main` (user runs the
+1. Review and commit the uncommitted #199 changes on
+   `199-solr-dist-tests-v4` if desired; do not push without approval.
+2. Push `mmd_v4` and open the PR against `main` (user runs the
    commands). The PR contains `375fcf8`, `3846228`, `d143d14`, a
    test commit for the conversion-error path (`982a91c`) and a notes
    commit (deployment steps). Line coverage of `dmci`:
    1090 of 1091 statements; only `dmci/api/worker.py:163`
    (pre-existing) is not covered.
-2. Deployment (`~/dev/s-enda`, gitlab.met.no/tjenester/s-enda):
+3. Deployment (`~/dev/s-enda`, gitlab.met.no/tjenester/s-enda):
    - Committed `964bb2cf` on branch `dmci-mmd-v3-to-v4-xsl-path`
      (from `dev` `f75e085f`, not pushed): `mmd_v3_to_v4_xsl_path`
      added to the DMCI configs (`base/`, `environment/dev/`,
@@ -79,7 +96,7 @@
    - Check which schema the Solr image `container-solr-jts:b5c71701`
      installs (not a `metsis-solr-configset` commit); the new DMCI is
      tested only with configset `v4.0.0`.
-3. catalog-rebuilder (`v2.1.3`, pins `dmci@v0.2.21`, MMD v3.5.2): when
+4. catalog-rebuilder (`v2.1.3`, pins `dmci@v0.2.21`, MMD v3.5.2): when
    it moves to the new DMCI it needs the key in its three configs,
    MMD v4.0 with `thesauri/` in its image, and code changes for the
    renames (`readConfig`/`configFile` -> `read_config`/`config_file`).
