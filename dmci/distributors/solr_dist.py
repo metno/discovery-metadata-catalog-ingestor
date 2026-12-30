@@ -23,7 +23,7 @@ import pysolr
 from lxml import etree
 from requests.auth import HTTPBasicAuth
 from solrindexer import IndexMMD, MMD4SolR
-from solrindexer.tools import process_feature_type
+from solrindexer.tools import _needs_feature_type_lookup, process_feature_type
 
 from dmci.distributors.distributor import DistCmd, Distributor
 
@@ -158,7 +158,7 @@ class SolRDist(Distributor):
     ) -> tuple[bool, str]:
         """Enrich an OPeNDAP record and send the document to Solr."""
         try:
-            if "data_access_url_opendap" in newdoc:
+            if _needs_feature_type_lookup(newdoc):
                 newdoc, error = process_feature_type(newdoc)
                 if error:
                     logger.warning("No feature type for %s: %s", newdoc["id"], error)

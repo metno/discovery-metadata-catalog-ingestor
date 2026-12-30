@@ -122,7 +122,7 @@ def test_parent_child_lifecycle(records: Records) -> None:
     assert child_doc is not None
     assert child_doc["isChild"] is True
     assert child_doc["related_dataset_id"] == [parent.solr_id]
-    assert child_doc["feature_type"] == "timeSeries"
+    assert "feature_type" not in child_doc
 
     ok, msg = SolRDist("insert", xml_file=child.xml).run()
     assert not ok

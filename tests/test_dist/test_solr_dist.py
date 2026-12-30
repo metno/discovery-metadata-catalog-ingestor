@@ -24,6 +24,7 @@ from unittest.mock import Mock, call
 
 import pysolr
 import pytest
+from lxml import etree
 from solrindexer import IndexMMD
 from tools import causeException
 
@@ -56,6 +57,21 @@ def solr_request(monkeypatch: pytest.MonkeyPatch, solr_ping_ok: None) -> Mock:
     return send
 
 
+@pytest.fixture
+def opendap_child(filesDir: str, tmp_path: Path) -> Path:
+    """Create an OPeNDAP child without the fixture's WMS endpoint."""
+    tree = etree.parse(str(Path(filesDir) / "api" / "passing.xml"))
+    namespaces = {"mmd": tree.getroot().nsmap["mmd"]}
+    wms = tree.xpath(
+        "/mmd:mmd/mmd:data_access[mmd:type='OGC WMS']", namespaces=namespaces
+    )
+    assert len(wms) == 1
+    wms[0].getparent().remove(wms[0])
+    path = tmp_path / "opendap-child.xml"
+    tree.write(str(path), encoding="utf-8", xml_declaration=True)
+    return path
+
+
 @pytest.mark.dist
 @pytest.mark.parametrize("command", ["insert", "update"])
 def test_missing_parent_blocks_child(command: str, filesDir: str, solr_request: Mock) -> None:
@@ -74,10 +90,10 @@ def test_missing_parent_blocks_child(command: str, filesDir: str, solr_request: 
 
 
 @pytest.mark.dist
-def test_parent_before_child(filesDir: str, solr_request: Mock) -> None:
+def test_parent_before_child(opendap_child: Path, solr_request: Mock) -> None:
     """Flag the parent before adding the child, without committing."""
     solr_request.side_effect = [MISSING, PARENT, "{}", "{}"]
-    job = SolRDist("insert", xml_file=Path(filesDir) / "api" / "passing.xml")
+    job = SolRDist("insert", xml_file=opendap_child)
 
     assert job.run()[0]
     _, _, flag, add = solr_request.call_args_list
@@ -92,17 +108,37 @@ def test_parent_before_child(filesDir: str, solr_request: Mock) -> None:
 
 @pytest.mark.dist
 def test_feature_lookup_failure(
-    filesDir: str, solr_request: Mock, monkeypatch: pytest.MonkeyPatch
+    opendap_child: Path, solr_request: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Index the child without enrichment if OPeNDAP is unavailable."""
     lookup = Mock(side_effect=OSError("offline"))
     monkeypatch.setattr("solrindexer.tools.open_url", lookup)
     parent = json.dumps({"doc": {**PARENT_DOC, "isParent": True}})
     solr_request.side_effect = [MISSING, parent, "{}"]
-    job = SolRDist("update", xml_file=Path(filesDir) / "api" / "passing.xml")
+    job = SolRDist("update", xml_file=opendap_child)
 
     assert job.run()[0]
     lookup.assert_called_once()
+    _, _, add = solr_request.call_args_list
+    (child,) = json.loads(add.args[2])
+    assert child["id"] == CHILD_ID
+    assert "feature_type" not in child
+
+
+@pytest.mark.dist
+@pytest.mark.parametrize("command", ["insert", "update"])
+def test_wms_child_is_indexed_without_lookup(
+    command: str, filesDir: str, solr_request: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Skip OPeNDAP lookup when the converted child also exposes WMS."""
+    lookup = Mock()
+    monkeypatch.setattr("solrindexer.tools.open_url", lookup)
+    parent = json.dumps({"doc": {**PARENT_DOC, "isParent": True}})
+    solr_request.side_effect = [MISSING, parent, "{}"]
+    job = SolRDist(command, xml_file=Path(filesDir) / "api" / "passing.xml")
+
+    assert job.run()[0]
+    lookup.assert_not_called()
     _, _, add = solr_request.call_args_list
     (child,) = json.loads(add.args[2])
     assert child["id"] == CHILD_ID
@@ -185,6 +221,71 @@ def fake_index(monkeypatch):
         Mock(return_value=index),
     )
     return index
+
+
+@pytest.mark.dist
+@pytest.mark.parametrize("level", [1, 2])
+@pytest.mark.parametrize(
+    ("fields", "eligible"),
+    [
+        ({}, False),
+        ({"data_access_url_opendap": "https://example.test/data"}, True),
+        (
+            {
+                "data_access_url_opendap": "https://example.test/data",
+                "data_access_url_ogc_wms": "https://example.test/wms",
+            },
+            False,
+        ),
+        (
+            {
+                "data_access_url_opendap": "https://example.test/data",
+                "data_access_url_ogc_wms": ["https://example.test/wms"],
+            },
+            False,
+        ),
+        (
+            {
+                "data_access_url_opendap": "https://example.test/data",
+                "data_access_url_ogc_wms": [],
+            },
+            True,
+        ),
+        (
+            {
+                "data_access_url_opendap": "https://example.test/data",
+                "spatial_representation": " Grid ",
+            },
+            False,
+        ),
+        (
+            {
+                "data_access_url_opendap": "https://example.test/data",
+                "spatial_representation": "point",
+            },
+            True,
+        ),
+    ],
+)
+def test_feature_lookup_eligibility(
+    fields: dict, eligible: bool, level: int, mockXml: str,
+    fake_index: Mock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Index all records, enriching only those eligible for lookup."""
+    document = {"id": "test-id", "metadata_identifier": "test:id", **fields}
+    enriched = {**document, "feature_type": "timeSeries"}
+    lookup = Mock(return_value=(enriched, None))
+    monkeypatch.setattr("dmci.distributors.solr_dist.process_feature_type", lookup)
+    job = SolRDist("insert", xml_file=mockXml)
+
+    assert job._index_record(document, level=level) == (True, "test")
+    if eligible:
+        lookup.assert_called_once_with(document)
+    else:
+        lookup.assert_not_called()
+    fake_index.index_record.assert_called_once_with(
+        enriched if eligible else document, addThumbnail=False, level=level
+    )
 
 
 @pytest.mark.dist

@@ -93,10 +93,12 @@ or add a missing one.
   this option enabled requests an explicit commit. Solr's own automatic commit
   policy still applies.
 
-For OPeNDAP records, DMCI unpacks the document and error returned by
-`process_feature_type` before calling `index_record`. The v4.0.4 single-record
-path otherwise passes both values to pysolr as one document. If the lookup
-fails, DMCI logs a warning and indexes the record without enrichment.
+For OPeNDAP records, DMCI uses solrindexer's eligibility check to skip
+feature-type lookups when an OGC WMS endpoint or a grid spatial representation
+is present. Eligible records are passed to `process_feature_type`, and DMCI
+unpacks the document and error before calling `index_record`. The v4.0.4
+single-record path otherwise passes both values to pysolr as one document. If
+the lookup fails, DMCI logs a warning and indexes the record without enrichment.
 
 ## Local Solr integration test
 
