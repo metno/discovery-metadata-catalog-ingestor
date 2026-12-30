@@ -62,3 +62,22 @@ complex functions; investigate v4 behaviour later.
 - Kept `ubuntu-latest` (user decision); no `run_checks.sh` created (user decision).
 - Ran the test suite locally on Python 3.12 and 3.14 (56 passed).
 **Outcome:** Committed locally; push and PR must be done by the user (no GitHub access here).
+
+## 2026-12-30 — Issue 208: timestamp in rejected-file reasons
+**Prompt:** Solve issue 208 (rejected files need a time stamp), branching from main.
+**Actions:**
+- Branch `208-timestamp-rejected-files` from `main`; `_handle_persist_file` now writes `[YYYY-MM-DD HH:MM:SS UTC] <reason>` (via `time.gmtime`, as `datetime.UTC` needs Python 3.11).
+- Updated `testApiApp_HandlePersistFile` to match the format.
+- `dmci` env had solrindexer 4.0.4; reinstalled the pinned v2.3.0.
+- Skipped the startup checklist/plan at first; done afterwards on request.
+**Outcome:** `./run_checks.sh` all PASS except pylint Config R0902 (accepted); 56 tests pass. Not committed.
+
+## 2026-12-30 — Make agent rules harder to skip
+**Prompt:** Asked whether AGENTS.md rules were followed from the start; asked to tighten it.
+**Actions:** Added a "STOP: before the first edit (hard gate)" section at the top of `AGENTS.md` (startup + plan approval, git/package approval, end-of-task checklist report).
+**Outcome:** Rules now front-loaded; pre-commit/CI enforcement and permission rules suggested but not set up.
+
+## 2026-12-30 — Permission rule for risky git commands
+**Prompt:** Set up a hook and a permission rule.
+**Actions:** Presented a plan first; user skipped the pre-commit hook (too tight). Added `copilot-safe.sh` (`--deny-tool` for risky git commands), shellchecked it in `run_checks.sh`, documented in README.
+**Outcome:** Rule only applies when Copilot is started via the wrapper; no hook installed.
