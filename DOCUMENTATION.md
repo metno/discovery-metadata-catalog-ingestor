@@ -82,6 +82,9 @@ DMCI uses the single-record API in solrindexer v4.0.4. It checks the Solr ID
 before writing: insert rejects duplicates, while update can replace a record
 or add a missing one.
 
+- If `IndexMMD` exits during initialization because Solr cannot be reached,
+  `SolRDist` returns a failed-job result instead of allowing `SystemExit` to
+  terminate the worker.
 - `solr.missing_parent_fail` defaults to `true`. Index parents first. DMCI checks
   the parent before writing a child and sets `isParent` on the parent if needed.
   Setting this option to `false` permits a missing parent, but a failed lookup

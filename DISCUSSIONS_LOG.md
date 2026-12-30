@@ -138,3 +138,13 @@ complex functions; investigate v4 behaviour later.
 **Prompt:** Finalize.
 **Actions:** Ran `./run_checks.sh`; committed the INVESTIGATION.md and DISCUSSIONS_LOG.md updates on `mmd_v4`.
 **Outcome:** `mmd_v4` and the s-enda branch are ready to push; nothing left uncommitted.
+
+## 2026-12-30 — Issue 199: Verify Solr distributor failure handling
+**Prompt:** Check for bugs in `solr_dist.py` beyond passing unit tests; use the Solr setup on `mmd_v4`.
+**Actions:**
+- Created local `199-solr-dist-tests-v4` from `mmd_v4`; saved and reverted the earlier main-branch test patch.
+- Confirmed solrindexer v4.0.4 calls `sys.exit(1)` when `IndexMMD` cannot ping Solr.
+- Caught that constructor `SystemExit` in `SolRDist`, returning a failed-job tuple; added regression tests using the real `IndexMMD` constructor with mocked ping failure.
+- Reworked weak mock tests to assert command routing, calls, arguments, order and non-calls; the fake uses `spec_set=IndexMMD`.
+- Solr integration test passed against configset v4.0.0; stopped and removed the test container.
+**Outcome:** Failure handling and Solr tests strengthened on the local issue branch; full check summary and residual findings recorded in `INVESTIGATION.md`.
