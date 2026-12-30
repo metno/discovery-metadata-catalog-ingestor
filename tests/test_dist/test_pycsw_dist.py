@@ -236,7 +236,7 @@ def testDistPyCSW_Translate(filesDir, caplog):
     """_translate tests"""
     passFile = os.path.join(filesDir, "api", "passing.xml")
     failFile = os.path.join(filesDir, "not_an_xml_file.xml")
-    xslFile = os.path.join(filesDir, "mmd", "mmd-to-geonorge.xsl")
+    xslFile = os.path.join(filesDir, "mmd", "xslt", "mmd-to-geonorge.xsl")
     path_to_parent_list = os.path.join(filesDir, "mmd", "parent-uuid-list.xml")
 
     outFile = os.path.join(filesDir, "reference", "pycsw_dist_translated.xml")
@@ -262,7 +262,7 @@ def testDistPyCSW_Translate(filesDir, caplog):
 def testDistPyCSW_Translate_Parent(filesDir):
     """_translate tests"""
     passFile = os.path.join(filesDir, "api", "aqua-modis-parent.xml")
-    xslFile = os.path.join(filesDir, "mmd", "mmd-to-geonorge.xsl")
+    xslFile = os.path.join(filesDir, "mmd", "xslt", "mmd-to-geonorge.xsl")
     path_to_parent_list = os.path.join(filesDir, "mmd", "parent-uuid-list.xml")
 
     outFile = os.path.join(filesDir, "reference", "parent_translated.xml")

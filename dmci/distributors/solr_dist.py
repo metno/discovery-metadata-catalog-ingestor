@@ -22,7 +22,8 @@ import logging
 import pysolr
 from lxml import etree
 from requests.auth import HTTPBasicAuth
-from solrindexer.indexdata import IndexMMD, MMD4SolR
+from solrindexer import IndexMMD, MMD4SolR
+from solrindexer.tools import _needs_feature_type_lookup, process_feature_type
 
 from dmci.distributors.distributor import DistCmd, Distributor
 
@@ -58,9 +59,19 @@ class SolRDist(Distributor):
 
         self.authentication = self._init_authentication()
 
-        #  Create connection to solr
-        self.mysolr = IndexMMD(self._conf.solr_service_url, always_commit=False,
-                               authentication=self.authentication, config={})
+        # v4.0.4 index_record passes the feature lookup tuple to
+        # pysolr. Unpack it in _index_record instead.
+        self._solr_init_error: str | None = None
+        try:
+            self.mysolr = IndexMMD(
+                self._conf.solr_service_url, always_commit=False,
+                authentication=self.authentication, config={"skip-feature-type": True},
+            )
+        except SystemExit as error:
+            self._solr_init_error = (
+                f"Could not initialize SolR client: {error.code}"
+            )
+            logger.error(self._solr_init_error)
 
     def _init_authentication(self):
         if self._conf.solr_username is not None and self._conf.solr_password is not None:
@@ -75,6 +86,14 @@ class SolRDist(Distributor):
             DistCmd.UPDATE: self._add,
             DistCmd.DELETE: self._delete,
         }
+
+    def run(self):
+        """Return a normal failure result when the SolR client did not initialize."""
+        if self._solr_init_error is not None:
+            if not self.is_valid():
+                return False, "The run job is invalid"
+            return False, self._solr_init_error
+        return super().run()
 
     def _add(self):
         """Index to SolR."""
@@ -134,13 +153,19 @@ class SolRDist(Distributor):
             return status, msg
         return self._index_record(newdoc, add_thumbnail=False, level=2)
 
-    def _index_record(self, newdoc, add_thumbnail=False, level=1):
-        """ Wrapper function to return correct parameters (status and msg).
-        """
+    def _index_record(
+        self, newdoc: dict, add_thumbnail: bool = False, level: int = 1
+    ) -> tuple[bool, str]:
+        """Enrich an OPeNDAP record and send the document to Solr."""
         try:
+            if _needs_feature_type_lookup(newdoc):
+                newdoc, error = process_feature_type(newdoc)
+                if error:
+                    logger.warning("No feature type for %s: %s", newdoc["id"], error)
             status, msg = self.mysolr.index_record(
                 newdoc, addThumbnail=add_thumbnail, level=level)
-            logger.info("Indexed document %s in SolR", newdoc['metadata_identifier'])
+            if status:
+                logger.info("Indexed document %s in SolR", newdoc['metadata_identifier'])
         except SOLR_ERRORS as e:
             msg = f"Could not index file {self._xml_file}, in SolR. Reason: {e!s}"
             logger.error(msg)

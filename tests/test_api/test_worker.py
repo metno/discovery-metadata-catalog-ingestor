@@ -105,7 +105,7 @@ def testApiWorker_Distributor(tmpConf, mockXml, monkeypatch):
 def testApiWorker_Validator(monkeypatch, filesDir):
     """Test the Worker class validator."""
 
-    xsdFile = os.path.join(filesDir, "mmd", "mmd.xsd")
+    xsdFile = os.path.join(filesDir, "mmd", "xsd", "mmd.xsd")
     passFile = os.path.join(filesDir, "api", "passing.xml")
     passFilewLP = os.path.join(filesDir, "api", "passing_wlandingpage.xml")
     passFilewLPandotherRI = os.path.join(
@@ -199,7 +199,7 @@ def testApiWorker_Validator(monkeypatch, filesDir):
 def testApiWorker_NamespaceReplacement(filesDir):
     """Test the replacement of the namespace with the one customized for the environment."""
 
-    xsdFile = os.path.join(filesDir, "mmd", "mmd.xsd")
+    xsdFile = os.path.join(filesDir, "mmd", "xsd", "mmd.xsd")
     passFile = os.path.join(filesDir, "api", "passing.xml")
 
     xsdObj = lxml.etree.XMLSchema(lxml.etree.parse(xsdFile))
@@ -227,7 +227,7 @@ def testApiWorker_NamespaceReplacement(filesDir):
 def testApiWorker_NamespaceRejectedIfWrongEnv(filesDir):
     """Test rejection if namespace contains a .staging not matching the env."""
 
-    xsdFile = os.path.join(filesDir, "mmd", "mmd.xsd")
+    xsdFile = os.path.join(filesDir, "mmd", "xsd", "mmd.xsd")
     # namespace in staging.xml is test.no.staging
     # (should pass if env is staging and fail if it's prod or dev)
     passFile = os.path.join(filesDir, "api", "staging.xml")
@@ -270,7 +270,7 @@ def testApiWorker_ParentNamespaceReplacement(filesDir):
     """Test the replacement of the namespace in the parent dataset
     with the one customized for the environment."""
 
-    xsdFile = os.path.join(filesDir, "mmd", "mmd.xsd")
+    xsdFile = os.path.join(filesDir, "mmd", "xsd", "mmd.xsd")
     passFile = os.path.join(filesDir, "api", "passing.xml")
 
     xsdObj = lxml.etree.XMLSchema(lxml.etree.parse(xsdFile))
@@ -457,6 +457,11 @@ def testApiWorker_ExtractMetaDataID(filesDir, mockXml):
 # END Test testApiWorker_ExtractMetaDataID
 
 
+def canonicalXml(data):
+    """Return the canonical form (C14N) of the XML root element."""
+    return lxml.etree.tostring(lxml.etree.fromstring(data), method="c14n")
+
+
 @pytest.mark.api
 def testApiWorker_AddLandingPage(filesDir):
     passFile = os.path.join(filesDir, "api", "passing.xml")
@@ -500,15 +505,15 @@ def testApiWorker_AddLandingPage(filesDir):
         b"ent>\n  <mmd:iso_topic_category>climatologyMeteorologyAtmosphere</mmd:iso_topic_"
         b"category>\n  <mmd:iso_topic_category>environment</mmd:iso_topic_category>\n  <mm"
         b"d:iso_topic_category>oceans</mmd:iso_topic_category>\n  <mmd:keywords vocabulary"
-        b'="GCMD">\n    <mmd:keyword>Earth Science &gt; Atmosphere &gt; Atmospheric radiat'
+        b'="GCMDSK">\n    <mmd:keyword>Earth Science &gt; Atmosphere &gt; Atmospheric radiat'
         b"ion</mmd:keyword>\n    <mmd:resource>https://gcmdservices.gsfc.nasa.gov/static/k"
         b"ms/</mmd:resource>\n    <mmd:separator></mmd:separator>\n  </mmd:keywords>\n  <m"
         b'md:keywords vocabulary="GEMET">\n    <mmd:keyword>Meteorological geographical fe'
         b"atures</mmd:keyword>\n    <mmd:keyword>Atmospheric conditions</mmd:keyword>\n   "
         b" <mmd:keyword>Oceanographic geographical features</mmd:keyword>\n    <mmd:resour"
         b"ce>http://inspire.ec.europa.eu/theme</mmd:resource>\n    <mmd:separator></mmd:se"
-        b'parator>\n  </mmd:keywords>\n  <mmd:keywords vocabulary="Norwegian thematic cate'
-        b'gories">\n    <mmd:keyword>Weather and climate</mmd:keyword>\n    <mmd:resource>'
+        b'parator>\n  </mmd:keywords>\n  <mmd:keywords vocabulary="NORTHEMES'
+        b'">\n    <mmd:keyword>Weather and climate</mmd:keyword>\n    <mmd:resource>'
         b"https://register.geonorge.no/subregister/metadata-kodelister/kartverket/nasjonal"
         b"-temainndeling</mmd:resource>\n    <mmd:separator></mmd:separator>\n  </mmd:keyw"
         b'ords>\n  <mmd:geographic_extent>\n    <mmd:rectangle srsName="EPSG:4326">\n     '
@@ -621,15 +626,15 @@ def testApiWorker_AddLandingPage(filesDir):
         b"</mmd:temporal_extent>\n  <mmd:iso_topic_category>climatologyMeteorologyAtmosphe"
         b"re</mmd:iso_topic_category>\n  <mmd:iso_topic_category>environment</mmd:iso_topi"
         b"c_category>\n  <mmd:iso_topic_category>oceans</mmd:iso_topic_category>\n  <mmd:k"
-        b'eywords vocabulary="GCMD">\n    <mmd:keyword>Earth Science &gt; Atmosphere &gt; '
+        b'eywords vocabulary="GCMDSK">\n    <mmd:keyword>Earth Science &gt; Atmosphere &gt; '
         b"Atmospheric radiation</mmd:keyword>\n    <mmd:resource>https://gcmdservices.gsfc"
         b".nasa.gov/static/kms/</mmd:resource>\n    <mmd:separator></mmd:separator>\n  </m"
         b'md:keywords>\n  <mmd:keywords vocabulary="GEMET">\n    <mmd:keyword>Meteorologic'
         b"al geographical features</mmd:keyword>\n    <mmd:keyword>Atmospheric conditions<"
         b"/mmd:keyword>\n    <mmd:keyword>Oceanographic geographical features</mmd:keyword"
         b">\n    <mmd:resource>http://inspire.ec.europa.eu/theme</mmd:resource>\n    <mmd:"
-        b'separator></mmd:separator>\n  </mmd:keywords>\n  <mmd:keywords vocabulary="Norwe'
-        b'gian thematic categories">\n    <mmd:keyword>Weather and climate</mmd:keyword>\n'
+        b'separator></mmd:separator>\n  </mmd:keywords>\n  <mmd:keywords vocabulary="NORTH'
+        b'EMES">\n    <mmd:keyword>Weather and climate</mmd:keyword>\n'
         b"    <mmd:resource>https://register.geonorge.no/subregister/metadata-kodelister/k"
         b"artverket/nasjonal-temainndeling</mmd:resource>\n    <mmd:separator></mmd:separa"
         b'tor>\n  </mmd:keywords>\n  <mmd:geographic_extent>\n    <mmd:rectangle srsName="'
@@ -724,16 +729,94 @@ def testApiWorker_AddLandingPage(filesDir):
 
     tstWorker = Worker("insert", passFile, None)
 
+    # The record is re-serialized, so compare canonical XML
     result = tstWorker._add_landing_page(data_wo_landingpage, catalog_url, uuid)
-    assert result == data_w_landingpage
+    assert canonicalXml(result) == canonicalXml(data_w_landingpage)
     result = tstWorker._add_landing_page(data_w_relinf_nolandingpage, catalog_url, uuid)
-    assert result == data_w_landingpage_andotherrelinfo
+    assert canonicalXml(result) == canonicalXml(data_w_landingpage_andotherrelinfo)
     result = tstWorker._add_landing_page(data_w_old_landingpage, catalog_url, uuid)
-    assert result == data_w_landingpage
+    assert canonicalXml(result) == canonicalXml(data_w_landingpage)
     result = tstWorker._add_landing_page(
         data_w_old_landingpage_wotherrelinfo, catalog_url, uuid
     )
-    assert result == data_w_landingpage_andotherrelinfo
+    assert canonicalXml(result) == canonicalXml(data_w_landingpage_andotherrelinfo)
 
 
 # END Test testApiWorker_AddLandingPage
+
+
+def compactXml(data):
+    """Serialize the XML without whitespace between elements."""
+    parser = lxml.etree.XMLParser(remove_blank_text=True)
+    return lxml.etree.tostring(lxml.etree.fromstring(data, parser))
+
+
+def reprefixMmd(data, prefix):
+    """Change the MMD namespace prefix; b"" makes it the default."""
+    sep = prefix + b":" if prefix else b""
+    decl = b"xmlns:" + prefix if prefix else b"xmlns"
+    return (
+        data.replace(b"xmlns:mmd", decl)
+        .replace(b"<mmd:", b"<" + sep)
+        .replace(b"</mmd:", b"</" + sep)
+    )
+
+
+@pytest.mark.api
+@pytest.mark.parametrize(
+    "fileName, transform",
+    [
+        ("passing.xml", lambda d: d.rstrip(b"\n")),
+        ("passing.xml", lambda d: d.replace(b"\n", b"\r\n")),
+        ("passing.xml", compactXml),
+        ("passing.xml", lambda d: reprefixMmd(d, b"")),
+        ("passing.xml", lambda d: reprefixMmd(d, b"m")),
+        (
+            "passing.xml",
+            lambda d: d.replace(
+                b"Direct Broadcast data received", b"Dataset landing page data received", 1
+            ),
+        ),
+        (
+            "passing_wlandingpage.xml",
+            lambda d: d.replace(
+                b"https://oldlandingpagetobereplaced.com", b"https://example.org/ds?id=(1)"
+            ),
+        ),
+    ],
+    ids=[
+        "no_final_newline",
+        "crlf",
+        "compact",
+        "default_namespace",
+        "other_prefix",
+        "phrase_in_abstract",
+        "old_url_with_regex_characters",
+    ],
+)
+def testApiWorker_AddLandingPage_AnySerialization(filesDir, fileName, transform):
+    """Test that the landing page is set however the record is
+    serialized, and that the result is still valid MMD.
+    """
+    xsdFile = os.path.join(filesDir, "mmd", "xsd", "mmd_strict.xsd")
+    xsdObj = lxml.etree.XMLSchema(lxml.etree.parse(xsdFile))
+    data = transform(bytes(readFile(os.path.join(filesDir, "api", fileName)), "utf-8"))
+    assert xsdObj.validate(lxml.etree.fromstring(data))
+
+    result = Worker("none", None, None)._add_landing_page(
+        data, "https://data.met.no", "a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b"
+    )
+    root = lxml.etree.fromstring(result)
+    ns = {"mmd": "http://www.met.no/schema/mmd"}
+    pages = root.xpath(
+        "mmd:related_information[mmd:type='Dataset landing page']", namespaces=ns
+    )
+    assert len(pages) == 1
+    assert pages[0].findtext("mmd:description", namespaces=ns) == ""
+    assert pages[0].findtext("mmd:resource", namespaces=ns) == (
+        "https://data.met.no/dataset/a1ddaf0f-cae0-4a15-9b37-3468e9cb1a2b"
+    )
+    assert xsdObj.validate(root)
+
+
+# END Test testApiWorker_AddLandingPage_AnySerialization

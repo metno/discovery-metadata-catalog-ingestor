@@ -74,6 +74,7 @@ def testCoreConfig_Validate(rootDir, filesDir, tmpDir):
     theConf.max_permitted_size = 0
     theConf.mmd_xsl_path = "path"
     theConf.mmd_xsd_path = "path"
+    theConf.mmd_v3_to_v4_xsl_path = "path"
     theConf.file_archive_path = "path"
     theConf.path_to_parent_list = "path"
 
@@ -86,6 +87,7 @@ def testCoreConfig_Validate(rootDir, filesDir, tmpDir):
     assert theConf.max_permitted_size == 100000
     assert theConf.mmd_xsl_path is None
     assert theConf.mmd_xsd_path is None
+    assert theConf.mmd_v3_to_v4_xsl_path is None
     assert theConf.file_archive_path is None
     assert theConf.path_to_parent_list is None
 
@@ -93,8 +95,11 @@ def testCoreConfig_Validate(rootDir, filesDir, tmpDir):
     assert theConf.catalog_url == "http://localhost"
 
     # Set valid values
-    theConf.mmd_xsd_path = os.path.join(filesDir, "mmd", "mmd.xsd")
-    theConf.mmd_xsl_path = os.path.join(filesDir, "mmd", "mmd-to-geonorge.xsl")
+    theConf.mmd_xsd_path = os.path.join(filesDir, "mmd", "xsd", "mmd.xsd")
+    theConf.mmd_xsl_path = os.path.join(filesDir, "mmd", "xslt", "mmd-to-geonorge.xsl")
+    theConf.mmd_v3_to_v4_xsl_path = os.path.join(
+        filesDir, "mmd", "xslt", "mmdv3-to-mmdv4.xsl"
+    )
     theConf.distributor_cache = tmpDir
     theConf.rejected_jobs_path = tmpDir
     theConf.file_archive_path = tmpDir
@@ -117,6 +122,15 @@ def testCoreConfig_Validate(rootDir, filesDir, tmpDir):
     theConf.mmd_xsl_path = "path/to/nowhere"
     assert theConf._validate_config() is False
     theConf.mmd_xsl_path = correctVal
+    assert theConf._validate_config() is True
+
+    # Validate MMD v3 to v4 XSLT Path
+    correctVal = theConf.mmd_v3_to_v4_xsl_path
+    theConf.mmd_v3_to_v4_xsl_path = None
+    assert theConf._validate_config() is False
+    theConf.mmd_v3_to_v4_xsl_path = "path/to/nowhere"
+    assert theConf._validate_config() is False
+    theConf.mmd_v3_to_v4_xsl_path = correctVal
     assert theConf._validate_config() is True
 
     # Validate File Archive Path

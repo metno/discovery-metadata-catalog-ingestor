@@ -15,15 +15,15 @@ For the main packages:
 | flask        | `pip install flask`    | `python3-flask`    | https://github.com/pallets/flask      |
 | lxml         | `pip install lxml`     | `python3-lxml`     | https://github.com/lxml/lxml          |
 
-In addition, the tool `metvocab` must be installed from
-[github.com/metno/met-vocab-tools](https://github.com/metno/met-vocab-tools).
+The requirements include [metvocab](https://github.com/metno/met-vocab-tools)
+and [solrindexer v4.0.4](https://github.com/metno/solr-indexer/tree/v4.0.4).
 
 The requirements can also be installed with:
 ```bash
 pip install -r requirements.txt
 ```
 
-The `xslt/mmd-to-geonorge.xsl` and `xsd/mmd_strict.xsd` files are needed from [github.com/metno/mmd](https://github.com/metno/mmd), and should be set as the values of to the `mmd_xsl_path` and `mmd_xsd_path` config variables.
+The `xslt/mmd-to-geonorge.xsl`, `xsd/mmd_strict.xsd` and `xslt/mmdv3-to-mmdv4.xsl` files are needed from [github.com/metno/mmd](https://github.com/metno/mmd) (v4.0 or later), and should be set as the values of the `mmd_xsl_path`, `mmd_xsd_path` and `mmd_v3_to_v4_xsl_path` config variables. Keep the MMD folder layout: `mmdv3-to-mmdv4.xsl` reads `../thesauri/mmd-vocabulary.xml`. Records that are not valid MMD v4 are converted from MMD v3 when possible, see `DOCUMENTATION.md`.
 
 ## Development Environment
 
@@ -33,11 +33,13 @@ mamba activate dmci
 ./run_checks.sh                       # py_compile, codespell, ruff, pylint, flake8, mypy,
                                       # complexipy, pytest and shellcheck
 ./run_dummy.sh                        # start the API with dummy_config.yaml (file distributor)
+./run_solr_local.sh start             # local Solr for the optional integration test,
+                                      # see DOCUMENTATION.md
 ```
 
 The tests use the MMD schema and XSLT files from the MMD version set by `ARG MMD_VERSION` in the
 `Dockerfile`. They are fetched into `tests/files/mmd` by `tests/fetch_mmd.sh`, which `run_checks.sh`
-and `run_dummy.sh` call automatically. To update MMD, change that one line in the `Dockerfile`.
+and `run_dummy.sh` call automatically. To update MMD, follow "Updating MMD" in `DOCUMENTATION.md`.
 
 ## Environment Variables
 
@@ -77,6 +79,7 @@ dmci:
   max_permitted_size: 100000
   mmd_xsl_path: path/to/mmd/xslt/mmd-to-geonorge.xsl
   mmd_xsd_path: path/to/mmd/xsd/mmd_strict.xsd
+  mmd_v3_to_v4_xsl_path: path/to/mmd/xslt/mmdv3-to-mmdv4.xsl
   path_to_parent_list: parent-uuid-list.xml
 
 pycsw:
@@ -93,7 +96,13 @@ solr:
   solr_service_url: http://localhost
   solr_username: username
   solr_password: psw
+  missing_parent_fail: true
+  commit_on_delete: false
 ```
+
+By default, the Solr distributor rejects a child insert or update if the parent is missing.
+It does not request a commit on insert or update. Set `commit_on_delete: true` to request
+an explicit commit after a successful delete. See [Solr distribution](DOCUMENTATION.md#solr-distribution).
 
 ## Usage
 

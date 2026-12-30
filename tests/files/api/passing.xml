@@ -20,7 +20,7 @@
   <mmd:iso_topic_category>climatologyMeteorologyAtmosphere</mmd:iso_topic_category>
   <mmd:iso_topic_category>environment</mmd:iso_topic_category>
   <mmd:iso_topic_category>oceans</mmd:iso_topic_category>
-  <mmd:keywords vocabulary="GCMD">
+  <mmd:keywords vocabulary="GCMDSK">
     <mmd:keyword>Earth Science &gt; Atmosphere &gt; Atmospheric radiation</mmd:keyword>
     <mmd:resource>https://gcmdservices.gsfc.nasa.gov/static/kms/</mmd:resource>
     <mmd:separator></mmd:separator>
@@ -32,7 +32,7 @@
     <mmd:resource>http://inspire.ec.europa.eu/theme</mmd:resource>
     <mmd:separator></mmd:separator>
   </mmd:keywords>
-  <mmd:keywords vocabulary="Norwegian thematic categories">
+  <mmd:keywords vocabulary="NORTHEMES">
     <mmd:keyword>Weather and climate</mmd:keyword>
     <mmd:resource>https://register.geonorge.no/subregister/metadata-kodelister/kartverket/nasjonal-temainndeling</mmd:resource>
     <mmd:separator></mmd:separator>

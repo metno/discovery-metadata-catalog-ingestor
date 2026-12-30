@@ -29,11 +29,15 @@ from lxml import etree
 from prometheus_client import Counter
 
 import dmci
-from dmci.api.worker import Worker
+from dmci.api.worker import MMD_NAMESPACE, Worker
 
 logger = logging.getLogger(__name__)
 
 OK_RETURN = "Everything is OK"
+MMD_V3_WARNING = (
+    "Warning: The record is not valid MMD v4. It was converted from MMD v3 "
+    "to MMD v4 before processing. Please update the record to MMD v4."
+)
 
 FILE_DIST_FAIL = Counter("failed_file_dist", "Number of failed file_dist", ["path"])
 CSW_DIST_FAIL = Counter("failed_pycsw_dist", "Number of failed csw_dist", ["path"])
@@ -49,11 +53,17 @@ class App(Flask):
 
         self._check_required_config()
         self._xsd_obj = self._load_xsd()
+        self._mmd_v3_to_v4 = self._load_xslt()
         self._register_routes()
 
     def _check_required_config(self):
         """Exit if any config parameter required by the app is missing."""
-        for name in ("distributor_cache", "mmd_xsd_path", "path_to_parent_list"):
+        for name in (
+            "distributor_cache",
+            "mmd_xsd_path",
+            "mmd_v3_to_v4_xsl_path",
+            "path_to_parent_list",
+        ):
             if getattr(self._conf, name) is None:
                 logger.error("Parameter %s in config is not set", name)
                 sys.exit(1)
@@ -64,6 +74,18 @@ class App(Flask):
             return etree.XMLSchema(etree.parse(self._conf.mmd_xsd_path))
         except (etree.LxmlError, OSError) as e:
             logger.critical("XML Schema could not be parsed: %s", self._conf.mmd_xsd_path)
+            logger.critical(str(e))
+            sys.exit(1)
+
+    def _load_xslt(self):
+        """Create the MMD v3 to v4 converter, or exit if it cannot be
+        parsed.
+        """
+        path = self._conf.mmd_v3_to_v4_xsl_path
+        try:
+            return etree.XSLT(etree.parse(path))
+        except (etree.LxmlError, OSError) as e:
+            logger.critical("MMD v3 to v4 XSLT could not be parsed: %s", path)
             logger.critical(str(e))
             sys.exit(1)
 
@@ -170,26 +192,35 @@ class App(Flask):
             return msg, code, None
 
         # Run the validator
+        record, warning = self._convert_mmd_v3(data)
         worker = Worker(
             cmd,
             full_path,
             self._xsd_obj,
             path_to_parent_list=self._conf.path_to_parent_list,
         )
-        valid, msg, data_ = worker.validate(data)
+        valid, msg, data_ = worker.validate(record)
         if not valid:
             msg += f"\n Rejected persistent file : {file_uuid}.xml \n "
             self._handle_persist_file(False, full_path, reject_path, msg)
             return msg, 400, None
 
-        # Check if the data from the request was modified in worker.validate().
-        # If so we will need to write the modified data to disk.
+        # Check if the data from the request was converted, or
+        # modified in worker.validate(). If so we will need to write
+        # the modified data to disk.
         if data != data_:
             msg, code = self._persist_file(data_, full_path)
             if code != 200:
                 return msg, code, None
 
-        # Run the distributors
+        return self._distribute_job(
+            worker, full_path, reject_path, self._ok_message(warning)
+        )
+
+    def _distribute_job(self, worker, full_path, reject_path, ok_msg):
+        """Run the distributors, then delete the job file, or move it
+        to the rejected folder if a distributor failed.
+        """
         err, failed = self._distributor_wrapper(worker)
 
         if err:
@@ -197,7 +228,7 @@ class App(Flask):
             self._handle_persist_file(False, full_path, reject_path, msg)
             return msg, 500, failed
         self._handle_persist_file(True, full_path)
-        return OK_RETURN, 200, None
+        return ok_msg, 200, None
 
     def _validate_method_post(self, req):
         """Only run the validator for submitted file."""
@@ -218,17 +249,61 @@ class App(Flask):
             return msg, code
 
         # Run the validator
+        record, warning = self._convert_mmd_v3(data)
         worker = Worker(
             "none",
             full_path,
             self._xsd_obj,
             path_to_parent_list=self._conf.path_to_parent_list,
         )
-        valid, msg, data = worker.validate(data)
+        valid, msg, data = worker.validate(record)
         self._handle_persist_file(True, full_path)
         if valid:
-            return OK_RETURN, 200
+            return self._ok_message(warning), 200
         return msg, 400
+
+    def _convert_mmd_v3(self, data):
+        """Convert an MMD v3 record to MMD v4 if needed.
+
+        Records that do not parse, or that the configured schema
+        accepts, are returned unchanged. Other records are converted
+        with the MMD v3 to v4 XSLT. The conversion is kept only if the
+        schema accepts the result; otherwise the original is returned,
+        so that it is rejected with its own validation errors.
+
+        Returns the record bytes, and a warning if it was converted.
+        """
+        try:
+            doc = etree.fromstring(data)
+        except (etree.LxmlError, ValueError):
+            return data, None
+        if self._xsd_obj.validate(doc):
+            return data, None
+
+        try:
+            converted = self._mmd_v3_to_v4(doc)
+        except etree.XSLTApplyError as e:
+            logger.info("MMD v3 to v4 conversion failed: %s", str(e))
+            return data, None
+        if converted.getroot() is None or not self._xsd_obj.validate(converted):
+            logger.info("Record is neither valid MMD v4 nor convertible MMD v3")
+            return data, None
+
+        md_id = converted.findtext(f"{{{MMD_NAMESPACE}}}metadata_identifier")
+        logger.warning("Converted MMD v3 record %s to MMD v4", md_id)
+        record = etree.tostring(
+            converted, pretty_print=True, xml_declaration=True, encoding="UTF-8"
+        )
+        return record, MMD_V3_WARNING
+
+    @staticmethod
+    def _ok_message(warning):
+        """Return the success message, followed by the warning if
+        there is one.
+        """
+        if warning is None:
+            return OK_RETURN
+        return f"{OK_RETURN}\n{warning}"
 
     def _distributor_wrapper(self, worker):
         """Run the distributors and handle and parse the results and

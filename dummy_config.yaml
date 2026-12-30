@@ -8,8 +8,9 @@ dmci:
   distributor_cache: /tmp/dmci_dummy/cache
   rejected_jobs_path: /tmp/dmci_dummy/rejected
   max_permitted_size: 100000
-  mmd_xsl_path: tests/files/mmd/mmd-to-geonorge.xsl
-  mmd_xsd_path: tests/files/mmd/mmd.xsd
+  mmd_xsl_path: tests/files/mmd/xslt/mmd-to-geonorge.xsl
+  mmd_xsd_path: tests/files/mmd/xsd/mmd.xsd
+  mmd_v3_to_v4_xsl_path: tests/files/mmd/xslt/mmdv3-to-mmdv4.xsl
   path_to_parent_list: tests/files/mmd/parent-uuid-list.xml
 
 customization:
