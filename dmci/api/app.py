@@ -23,6 +23,7 @@ import shutil
 import sys
 import time
 import uuid
+import traceback
 
 from flask import Flask, request
 from lxml import etree
@@ -167,8 +168,22 @@ class App(Flask):
         reject_path = os.path.join(self._conf.rejected_jobs_path, f"{file_uuid}.xml")
         msg, code = self._persist_file(data, full_path)
         if code != 200:
+            self._discard_file(full_path)
             return msg, code, None
 
+        # Any unexpected error must not leave the job file in the cache folder
+        try:
+            return self._process_job(cmd, data, full_path, reject_path, file_uuid)
+        except Exception as e:
+            logger.exception("Unexpected error while processing %s", full_path)
+            reason = f"Unexpected error: {type(e).__name__}: {e}\n{traceback.format_exc()}"
+            self._handle_persist_file(False, full_path, reject_path, reason)
+            return f"Unexpected error while processing {file_uuid}.xml", 500, None
+
+    def _process_job(self, cmd, data, full_path, reject_path, file_uuid):
+        """Validate and distribute a cached job file, and handle the
+        file afterwards.
+        """
         # Run the validator
         worker = Worker(
             cmd,
@@ -187,6 +202,7 @@ class App(Flask):
         if data != data_:
             msg, code = self._persist_file(data_, full_path)
             if code != 200:
+                self._handle_persist_file(False, full_path, reject_path, msg)
                 return msg, code, None
 
         # Run the distributors
@@ -214,7 +230,7 @@ class App(Flask):
         full_path = os.path.join(self._conf.distributor_cache, f"{file_uuid}.xml")
         msg, code = self._persist_file(data, full_path)
         if code != 200:
-            self._handle_persist_file(True, full_path)
+            self._discard_file(full_path)
             return msg, code
 
         # Run the validator
@@ -224,8 +240,17 @@ class App(Flask):
             self._xsd_obj,
             path_to_parent_list=self._conf.path_to_parent_list,
         )
-        valid, msg, data = worker.validate(data)
-        self._handle_persist_file(True, full_path)
+        error = None
+        try:
+            valid, msg, data = worker.validate(data)
+        except Exception as e:
+            logger.exception("Unexpected error while validating %s", full_path)
+            error = f"{type(e).__name__}: {e}"
+        finally:
+            self._handle_persist_file(True, full_path)
+
+        if error is not None:
+            return f"Unexpected error while validating the file: {error}", 500
         if valid:
             return OK_RETURN, 200
         return msg, 400
@@ -326,15 +351,25 @@ class App(Flask):
             except PermissionError as e:
                 logger.error("Permission denied")
                 logger.error(str(e))
+                App._discard_file(full_path)
                 return False
 
             # Handle other possible exceptions
             except shutil.Error as e:
                 logger.error("Something failed moving the rejected file.")
                 logger.error(str(e))
+                App._discard_file(full_path)
                 return False
 
-            os.remove(full_path)
+            # E.g., a full disk or a missing rejected folder
+            except OSError as e:
+                logger.error("Failed to copy the file to the rejected folder.")
+                logger.error(str(e))
+                App._discard_file(full_path)
+                return False
+
+            else:
+                App._discard_file(full_path)
 
             reason_path = reject_path[:-3] + "txt"
             timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
@@ -346,6 +381,22 @@ class App(Flask):
                 logger.error(str(e))
                 return False
 
+        return True
+
+    @staticmethod
+    def _discard_file(full_path):
+        """Remove a job file from the cache folder so that it does not
+        accumulate there. Used when the file cannot be kept in the
+        rejected folder.
+        """
+        try:
+            if full_path is not None and os.path.isfile(full_path):
+                os.unlink(full_path)
+                logger.debug("Removed job file from cache folder: %s", full_path)
+        except Exception as e:
+            logger.error("Failed to remove job file: %s", full_path)
+            logger.error(str(e))
+            return False
         return True
 
     @staticmethod
