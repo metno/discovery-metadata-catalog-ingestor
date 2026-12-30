@@ -23,7 +23,6 @@ import shutil
 import sys
 import time
 import uuid
-import shutil
 import traceback
 
 from flask import Flask, request
