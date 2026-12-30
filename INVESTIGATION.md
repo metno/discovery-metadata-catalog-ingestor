@@ -27,6 +27,13 @@
 - solrindexer pinned to `v2.3.0` (was `v2.2.3`; all 56 tests pass).
   Note: upstream tags v2.1.0-v2.2.3 report `__version__ = "2.1.0"`.
 
+**Update (2026-12-30)**
+- Issue 208 done on branch `208-timestamp-rejected-files` (from `main`,
+  uncommitted): reject reason files start with a UTC timestamp.
+- Latest `./run_checks.sh`: all PASS except pylint
+  `dmci/config.py:33` R0902 (accepted). 56 tests pass.
+- `dmci` env had solrindexer 4.0.4; reinstalled pinned v2.3.0.
+
 **Next steps**
 1. Done: commits moved to local branch `ai_review` (3 commits
    ahead of `origin/main`; local `main` reset to `origin/main`).
