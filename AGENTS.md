@@ -1,5 +1,20 @@
 # General python coding practices
 
+## STOP: before the first edit (hard gate)
+
+For ANY task that changes files (including "solve issue N"), do this
+before the first edit, even if the task looks small:
+
+1. Run the "Session startup" steps below (read docs, baseline `pytest`).
+2. Present a plan and wait for explicit user approval. No edits, no
+   branch changes, and no package installs before approval.
+3. Ask before any git operation other than read-only inspection
+   (`git checkout`, `switch`, `stash`, `apply`, `reset` included),
+   unless the user named that exact action.
+4. At the end, report the "Before responding to the user" checklist
+   item by item, with evidence (command output summary), and list any
+   rule that was skipped and why.
+
 ## About the project
 
 The project is for handling automatic ingestion of metadata to MET Norway's MMD metadata catalog

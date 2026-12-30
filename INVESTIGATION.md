@@ -72,6 +72,13 @@
   `dmci/config.py:33` R0902 (pre-existing/accepted; 20 attributes).
   No findings in changed code.
 
+**Update (2026-12-30)**
+- Issue 208 done on branch `208-timestamp-rejected-files` (from `main`,
+  uncommitted): reject reason files start with a UTC timestamp.
+- Latest `./run_checks.sh`: all PASS except pylint
+  `dmci/config.py:33` R0902 (accepted). 56 tests pass.
+- `dmci` env had solrindexer 4.0.4; reinstalled pinned v2.3.0.
+
 **Next steps**
 1. Review and commit the uncommitted #199 changes on
    `199-solr-dist-tests-v4` if desired; do not push without approval.
