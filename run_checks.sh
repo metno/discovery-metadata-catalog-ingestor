@@ -42,7 +42,7 @@ run_check mypy mypy --ignore-missing-imports dmci
 run_check complexipy complexipy --max-complexity-allowed "${MAX_COMPLEXITY}" dmci
 run_check mmd_fetch bash tests/fetch_mmd.sh
 run_check pytest pytest -q
-run_check shellcheck shellcheck run_checks.sh run_dummy.sh tests/fetch_mmd.sh
+run_check shellcheck shellcheck run_checks.sh run_dummy.sh copilot-safe.sh tests/fetch_mmd.sh
 
 echo
 echo "=== SUMMARY (env: ${ENV_NAME})"
