@@ -21,6 +21,7 @@ import logging
 import os
 import shutil
 import sys
+import time
 import uuid
 
 from flask import Flask, request
@@ -336,9 +337,10 @@ class App(Flask):
             os.remove(full_path)
 
             reason_path = reject_path[:-3] + "txt"
+            timestamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
             try:
                 with open(reason_path, mode="w", encoding="utf-8") as ofile:
-                    ofile.write(reject_reason)
+                    ofile.write(f"[{timestamp}] {reject_reason}")
             except (OSError, TypeError) as e:
                 logger.error("Failed to write rejected reason to file: %s", reason_path)
                 logger.error(str(e))
