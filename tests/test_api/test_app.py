@@ -18,6 +18,7 @@ limitations under the License.
 """
 
 import os
+import re
 import uuid
 
 import flask
@@ -506,7 +507,9 @@ def testApiApp_HandlePersistFile(caplog, fncDir, monkeypatch):
     assert not os.path.isfile(testFile)
     assert os.path.isfile(rejectFile)
     assert os.path.isfile(errorFile)
-    assert readFile(errorFile) == "Error"
+    assert re.fullmatch(
+        r"\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC\] Error", readFile(errorFile)
+    )
 
 
 @pytest.mark.api

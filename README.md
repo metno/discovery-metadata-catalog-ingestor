@@ -159,3 +159,9 @@ implied. See the License for the specific language governing permissions and lim
 License.
 
 See Also: [LICENSE](https://raw.githubusercontent.com/metno/discovery-metadata-catalog-ingestor/main/LICENSE)
+
+## Running Copilot with guardrails
+
+Start Copilot via `./copilot-safe.sh` to deny risky git commands
+(`checkout`, `switch`, `stash`, `reset`, `rebase`, `push`); run these
+yourself. Extra arguments are passed on to `copilot`.
