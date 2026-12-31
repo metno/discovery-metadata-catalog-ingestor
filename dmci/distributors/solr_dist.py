@@ -95,8 +95,13 @@ class SolRDist(Distributor):
             logger.error(msg)
             return False, msg
 
-        # Check if document already exists. Then we throw error and don't index.
-        is_indexed = self.mysolr.get_dataset(newdoc['id'])
+        """Check if document already exsists. Then we throw error and don't index."""
+        try:
+            is_indexed = self.mysolr.get_dataset(newdoc['id'])
+        except Exception as e:
+            msg = "Could not look up %s in SolR. Reason: %s" % (newdoc['id'], str(e))
+            logger.error(msg)
+            return False, msg
 
         if is_indexed is not None:
             if is_indexed['doc'] is not None and self._cmd == DistCmd.INSERT:
