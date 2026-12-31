@@ -97,7 +97,7 @@ class SolRDist(Distributor):
 
         """Check if document already exsists. Then we throw error and don't index."""
         try:
-            isIndexed = self.mysolr.get_dataset(newdoc['id'])
+            is_indexed = self.mysolr.get_dataset(newdoc['id'])
         except Exception as e:
             msg = "Could not look up %s in SolR. Reason: %s" % (newdoc['id'], str(e))
             logger.error(msg)
